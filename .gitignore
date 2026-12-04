@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 本地模型权重（体积大，不入库）
+backend/models/
+
+# 环境变量
+.env
+.env.local
+.env.*
+!.env.example
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# 日志与临时文件
+logs/
+*.log
+uvicorn*.out
+uvicorn*.err
+*.tmp
+.DS_Store
+
+# 编辑器与备份
+.idea/
+.vscode/
+_backup/
+*.bak
+
+# Office 临时锁文件
+~$*
+
+# 本地测试产物
+login.json
+openapi.json
+
+# 大体积样本（默认不入库；需要时用 git add -f 加入）
+samples/GB*.pdf
+
