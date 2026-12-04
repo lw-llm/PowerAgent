@@ -5,12 +5,12 @@
 
       <div class="file-picker">
         <el-button type="default" :icon="UploadFilled" @click="triggerFilePicker">
-          点击选择 PDF 文件
+          点击选择 PDF / Word 文件
         </el-button>
         <input
           ref="fileInputRef"
           type="file"
-          accept=".pdf"
+          accept=".pdf,.docx"
           style="display: none"
           @change="handleFileChange"
         />
@@ -19,7 +19,7 @@
           移除
         </el-button>
       </div>
-      <div class="upload-tip">仅支持 PDF 格式，最大 20MB</div>
+      <div class="upload-tip">支持 PDF / Word（.docx），最大 20MB；.doc 请先另存为 .docx</div>
 
       <el-button
         type="primary"
@@ -103,9 +103,21 @@ function triggerFilePicker() {
 function handleFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
-  if (file && file.size > 10 * 1024 * 1024) {
-    ElMessage.error('文件超过 10MB 限制')
+  if (!file) {
+    selectedFile.value = null
+    return
+  }
+  const name = file.name.toLowerCase()
+  if (!name.endsWith('.pdf') && !name.endsWith('.docx')) {
+    ElMessage.error('仅支持 PDF 或 Word（.docx）；.doc 请先另存为 .docx')
     input.value = ''
+    selectedFile.value = null
+    return
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    ElMessage.error('文件超过 20MB 限制')
+    input.value = ''
+    selectedFile.value = null
     return
   }
   selectedFile.value = file

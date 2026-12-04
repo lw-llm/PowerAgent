@@ -112,8 +112,8 @@ class ReviewState(TypedDict):
     doc_local_path: str        # 本地临时文件路径（实际使用）
 
     # ── 解析中间结果 ──
-    raw_text:       str        # extract_text 产出：PDF 全文
-    page_count:     int        # PDF 页数
+    raw_text:       str        # extract_text 产出：PDF / Word 全文
+    page_count:     int        # PDF 页数；Word 无固定分页，固定为 0
 
     # ── 结构化提取结果 ──
     structured:     Optional[dict]   # DesignDocStructured.model_dump()

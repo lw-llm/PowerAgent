@@ -16,6 +16,7 @@ from backend.agents.review.prompts import (
     SYSTEM_PROMPT, EXTRACT_STRUCTURED_PROMPT, DIMENSION_REVIEW_PROMPTS,
     DIAGNOSE_ISSUES_PROMPT, GENERATE_SUMMARY_PROMPT, DIAGNOSE_THINK_PROMPT,
 )
+from backend.agents.review.parsers import extract_text as _sync_extract_text
 from backend.core.llm_factory import get_structured_llm, get_llm
 from backend.core.logger import get_logger
 from backend.dependencies import AsyncSessionLocal
@@ -53,58 +54,22 @@ async def download_pdf_node(state: ReviewState) -> dict:
     return {}
 
 
-# ── 节点③：extract_text —— PDF 文本提取（双栏处理 + 线程池）──
-def _sync_extract_text(pdf_path: str) -> dict:
-    """同步 PDF 文本提取（线程池中运行），处理双栏布局。"""
-    import fitz                                       # PyMuPDF
-    doc = fitz.open(pdf_path)
-    page_count = len(doc)
-    all_text_parts = []
-
-    for page in doc:
-        blocks = page.get_text("blocks")              # 每块 (x0,y0,x1,y1,text,no,type)
-        text_blocks = [b for b in blocks if b[6] == 0]   # type==0 文字块
-        if not text_blocks:
-            continue
-        page_width = page.rect.width
-        midpoint   = page_width / 2
-        left_blocks  = [b for b in text_blocks if b[0] < midpoint - 20]
-        right_blocks = [b for b in text_blocks if b[0] >= midpoint - 20]
-        is_two_column = (
-            len(left_blocks) >= 2 and len(right_blocks) >= 2
-            and len(right_blocks) / max(len(text_blocks), 1) > 0.3
-        )
-        if is_two_column:                             # 双栏：左栏读完读右栏
-            left_sorted  = sorted(left_blocks,  key=lambda b: b[1])
-            right_sorted = sorted(right_blocks, key=lambda b: b[1])
-            page_text = (
-                "\n".join(b[4].strip() for b in left_sorted  if b[4].strip())
-                + "\n"
-                + "\n".join(b[4].strip() for b in right_sorted if b[4].strip())
-            )
-        else:                                         # 单栏：按 y 从上到下
-            sorted_blocks = sorted(text_blocks, key=lambda b: b[1])
-            page_text = "\n".join(b[4].strip() for b in sorted_blocks if b[4].strip())
-        all_text_parts.append(page_text)
-
-    doc.close()
-    raw_text = "\n\n---PAGE BREAK---\n\n".join(all_text_parts)
-    return {"raw_text": raw_text, "page_count": page_count}
-
-
+# ── 节点③：extract_text —— PDF/Word 文本提取（线程池）──
 async def extract_text_node(state: ReviewState) -> dict:
-    """异步节点：线程池跑同步解析，避免阻塞事件循环。"""
-    pdf_path = state["doc_local_path"]
+    """异步节点：按扩展名分派 PDF/Word 解析，线程池跑同步解析，避免阻塞事件循环。"""
+    doc_path = state["doc_local_path"]
     try:
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, _sync_extract_text, pdf_path)
+        result = await loop.run_in_executor(None, _sync_extract_text, doc_path)
         raw_text, page_count = result["raw_text"], result["page_count"]
-        if len(raw_text.strip()) < 200:               # 疑似扫描件：提示走 OCR 通道
-            logger.warning("extract_text.text_too_short", text_length=len(raw_text.strip()))
-        logger.info("extract_text.done", page_count=page_count, text_length=len(raw_text))
+        if len(raw_text.strip()) < 200:               # PDF 疑似扫描件 / Word 内容过短
+            logger.warning("extract_text.text_too_short", text_length=len(raw_text.strip()),
+                           doc_path=doc_path)
+        logger.info("extract_text.done", page_count=page_count, text_length=len(raw_text),
+                    doc_path=doc_path)
         return {"raw_text": raw_text, "page_count": page_count}
     except Exception as e:
-        logger.error("extract_text.failed", error=str(e))
+        logger.error("extract_text.failed", error=str(e), doc_path=doc_path)
         raise
 
 

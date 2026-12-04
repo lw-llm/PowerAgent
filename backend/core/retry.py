@@ -109,7 +109,7 @@ _FALLBACK_SPECS: dict[str, tuple[str, str, str]] = {
     ),
     "review": (
         "review_service_unavailable", "message",
-        "设计文件校审服务暂时不可用，请稍后重试。如持续失败，请检查上传的 PDF 文件是否完整。",
+        "设计文件校审服务暂时不可用，请稍后重试。如持续失败，请检查上传的 PDF / Word 文件是否完整。",
     ),
     "defense": (
         "defense_basic_feedback", "message",

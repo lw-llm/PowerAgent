@@ -56,28 +56,30 @@ async def upload_design_doc(
     file: UploadFile = File(...),                # 上传的文件
     current_user: dict = Depends(get_current_user),   # 鉴权：拿到当前用户
 ):
-    """上传 PDF 设计文件，触发异步校审，立即返回 review_id。"""
-    if not file.filename.lower().endswith(".pdf"):       # 只收 PDF
-        raise HTTPException(status_code=400, detail="仅支持 PDF 格式")
+    """上传 PDF / Word（.docx）设计文件，触发异步校审，立即返回 review_id。"""
+    suffix = os.path.splitext(file.filename or "")[1].lower()
+    if suffix not in (".pdf", ".docx"):
+        raise HTTPException(status_code=400, detail="仅支持 PDF 或 Word（.docx）格式，.doc 请先另存为 .docx")
 
     review_id  = str(uuid.uuid4())
     designer_id = current_user["user_id"]
     tenant_id  = current_user["tenant_id"]
 
     # 1. 读取并校验文件（用 await 读，避免阻塞事件循环）
-    MAX_PDF_SIZE = 20 * 1024 * 1024              # 20MB 上限
+    MAX_DESIGN_DOC_SIZE = 20 * 1024 * 1024       # 20MB 上限
     file_bytes = await file.read()
-    if len(file_bytes) > MAX_PDF_SIZE:
+    if len(file_bytes) > MAX_DESIGN_DOC_SIZE:
         raise HTTPException(status_code=413, detail="文件过大，最大支持 20MB")
     if not file_bytes:
         raise HTTPException(status_code=400, detail="上传文件为空")
 
-    # 暂存到临时目录
+    # 暂存到临时目录（保留原扩展名，解析器按扩展名分派）
     import tempfile
-    tmp_path = os.path.join(tempfile.gettempdir(), f"{review_id}_upload.pdf")
+    tmp_path = os.path.join(tempfile.gettempdir(), f"{review_id}_upload{suffix}")
     with open(tmp_path, "wb") as f:
         f.write(file_bytes)
-    logger.info("upload_design_doc.file_saved", review_id=review_id, tmp_path=tmp_path)
+    logger.info("upload_design_doc.file_saved", review_id=review_id, tmp_path=tmp_path,
+                suffix=suffix)
 
     # 2. 写入 design_reviews 初始记录（status=processing）
     async with AsyncSessionLocal() as session:
@@ -87,7 +89,7 @@ async def upload_design_doc(
                 VALUES (:id, :tenant_id, :designer_id, :doc_minio_path, 'processing')
             """),
             {"id": review_id, "tenant_id": tenant_id, "designer_id": designer_id,
-             "doc_minio_path": f"design_docs/{designer_id}/{review_id}.pdf"},
+             "doc_minio_path": f"design_docs/{designer_id}/{review_id}{suffix}"},
         )
         await session.commit()
 
@@ -104,7 +106,7 @@ async def upload_design_doc(
     def _on_task_done(t: asyncio.Task):
         """任务结束回调：移除引用、清理临时文件、失败则标记 failed。"""
         _background_tasks.discard(t)                  # 从集合移除（释放强引用）
-        if os.path.exists(tmp_path):                  # 清理临时 PDF
+        if os.path.exists(tmp_path):                  # 清理临时文件
             try:
                 os.remove(tmp_path)
             except OSError:
