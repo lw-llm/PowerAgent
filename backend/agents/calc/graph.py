@@ -18,7 +18,7 @@ from backend.agents.calc.state import CalcState
 from backend.agents.calc.nodes import (
     parse_word_node,
     load_questions_meta_node,
-    run_three_tracks_node,
+    run_checks_by_type_node,
     aggregate_results_node,
     analyze_issue_tags_node,
     notify_reviewer_node,
@@ -34,7 +34,7 @@ def build_calc_graph():
     构建并编译计算书校验 Agent 的 LangGraph 状态图。
 
     执行链路（线性）：
-        parse_word → load_questions_meta → run_three_tracks
+        parse_word → load_questions_meta → run_checks_by_type
         → aggregate_results → analyze_issue_tags
         → notify_reviewer → reviewer_review [interrupt]
         → apply_reviewer_decision → publish_results → END
@@ -44,7 +44,7 @@ def build_calc_graph():
     # ── 注册节点 ──────────────────────────────────────────────
     builder.add_node("parse_word",             parse_word_node)
     builder.add_node("load_questions_meta",    load_questions_meta_node)
-    builder.add_node("run_three_tracks",       run_three_tracks_node)
+    builder.add_node("run_checks_by_type",     run_checks_by_type_node)
     builder.add_node("aggregate_results",      aggregate_results_node)
     builder.add_node("analyze_issue_tags",    analyze_issue_tags_node)
     builder.add_node("notify_reviewer",         notify_reviewer_node)
@@ -55,8 +55,8 @@ def build_calc_graph():
     # ── 固定边（线性链）──────────────────────────────────────
     builder.add_edge(START,                    "parse_word")
     builder.add_edge("parse_word",             "load_questions_meta")
-    builder.add_edge("load_questions_meta",    "run_three_tracks")
-    builder.add_edge("run_three_tracks",       "aggregate_results")
+    builder.add_edge("load_questions_meta",    "run_checks_by_type")
+    builder.add_edge("run_checks_by_type",     "aggregate_results")
     builder.add_edge("aggregate_results",      "analyze_issue_tags")
     builder.add_edge("analyze_issue_tags",    "notify_reviewer")
     builder.add_edge("notify_reviewer",         "reviewer_review")

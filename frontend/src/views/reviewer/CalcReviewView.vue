@@ -99,7 +99,7 @@
                 </div>
                 <div v-if="q.expected_value" class="q-col">
                   <div class="q-label">期望值 / 规范要求</div>
-                  <div class="q-answer correct">{{ q.expected_value }}</div>
+                  <div class="q-answer correct">{{ expectedText(q) }}</div>
                 </div>
               </div>
 
@@ -211,6 +211,23 @@ function typeLabel(type: string) {
     formula_table: '公式与表格',
   }
   return map[type] ?? type
+}
+
+function formatSpec(spec: any) {
+  return `${spec.label} = ${spec.value} ${spec.unit}`
+}
+
+function expectedText(q: any) {
+  const raw = q?.expected_value
+  if (!raw) return ''
+  if (typeof raw !== 'string' || !/^[\[{]/.test(raw.trim())) return raw
+  try {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) return parsed.map(formatSpec).join('；')
+    return formatSpec(parsed)
+  } catch {
+    return raw
+  }
 }
 
 function typeTagType(type: string) {

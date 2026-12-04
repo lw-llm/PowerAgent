@@ -122,13 +122,18 @@ const TYPE_LABEL: Record<string, string> = {
 const typeLabel = (t: string) => TYPE_LABEL[t] ?? t
 
 /** 标准取值：参数类存的是数值规格 JSON，展示成人能读的一句话 */
+function formatSpec(spec: any) {
+  return `${spec.label} = ${spec.value} ${spec.unit}`
+}
+
 function expectedText(item: any) {
   const raw = item?.expected_value
   if (!raw) return ''
-  if (typeof raw !== 'string' || !raw.trim().startsWith('{')) return raw
+  if (typeof raw !== 'string' || !/^[\[{]/.test(raw.trim())) return raw
   try {
-    const spec = JSON.parse(raw)
-    return `${spec.label} = ${spec.value} ${spec.unit}`
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) return parsed.map(formatSpec).join('；')
+    return formatSpec(parsed)
   } catch {
     return raw
   }

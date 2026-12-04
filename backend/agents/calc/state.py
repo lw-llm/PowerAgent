@@ -66,7 +66,7 @@ class CalcState(TypedDict):
     # ── 解析结果 ───────────────────────────────────────────────
     parsed_items: list[dict] # 解析 + DB 合并后的完整核查条目列表
 
-    # ── 三轨校验结果 ────────────────────────────────────────────
+    # ── 按题型分流的校验结果 ──────────────────────────────────────
     param_results:   list[dict]  # 参数取值自动核对
     calc_results:    list[dict]  # 计算过程分步复核
     formula_results: list[dict]  # 公式、表格与引用核查

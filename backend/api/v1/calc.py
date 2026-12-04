@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from backend.agents.calc.graph import build_calc_graph
 from backend.agents.calc.nodes import parse_calc_docx
+from backend.agents.calc.section_types import classify_section
 from backend.dependencies import get_current_user, require_roles, AsyncSessionLocal
 from backend.core.memory import build_config
 from backend.core.logger import get_logger
@@ -82,7 +83,8 @@ async def create_calc_book(
     """
     用一份标准计算书新建「标准核查卷」。
     编号不是提交时手填的，而是随卷一起创建（租户内唯一），建完就出现在 /calc/books 下拉里。
-    条目按文档章节自动生成：本章带表格 → formula_table，其余 → calc_process。
+    条目按章节自动分流：设计输入 / 负荷计算 → input_param（能抽到数值规格时）；
+    公式 / 校验 / 结果表 → formula_table；其余 → calc_process。
     """
     code = (book_code or "").strip()
     name = (title or "").strip()
@@ -124,11 +126,13 @@ async def create_calc_book(
     items = []
     for sec in sections:
         body = (sec["designer_input"] or "").strip()
+        item_type, expected_value = classify_section(sec["header_text"], body)
         items.append({
             "item_no":    sec["item_no"],
-            "item_type":  "formula_table" if "| " in body else "calc_process",
+            "item_type":  item_type,
             # 条目内容 = 章节标题 + 正文摘要，作为校审时的核查范围
             "content":    sec["header_text"] if not body else f"{sec['header_text']}\n{body[:200]}",
+            "expected_value": expected_value,
             "score":      score_per_item,
         })
 
@@ -147,12 +151,15 @@ async def create_calc_book(
             for it in items:
                 await session.execute(
                     text("""INSERT INTO check_items
-                            (id, tenant_id, calc_book_id, item_no, item_type, content, score)
-                            VALUES (:id, :t, :book, :no, :type, :content, :score)"""),
+                            (id, tenant_id, calc_book_id, item_no, item_type,
+                             content, expected_value, score)
+                            VALUES (:id, :t, :book, :no, :type,
+                                    :content, :expected_value, :score)"""),
                     {
                         "id": str(uuid.uuid4()), "t": current_user["tenant_id"], "book": book_id,
                         "no": it["item_no"], "type": it["item_type"],
-                        "content": it["content"], "score": it["score"],
+                        "content": it["content"], "expected_value": it["expected_value"],
+                        "score": it["score"],
                     },
                 )
             await session.commit()
@@ -185,7 +192,7 @@ async def submit_calc_book(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    设计人员提交计算书 Word，触发 AI 三轨校验（异步后台）。
+    设计人员提交计算书 Word，触发 AI 按题型分流校验（异步后台）。
     立即返回 202 和 submission_id，校验在后台异步完成。
 
     计算书用业务编号 book_code 指定；老调用方仍可传内部 UUID。

@@ -77,7 +77,7 @@
           >
             <el-button :icon="Upload">选择文件</el-button>
             <template #tip>
-              <div class="upload-tip">按章节自动生成条目，章节标题需形如「1 设计输入」</div>
+              <div class="upload-tip">按章节自动分流：设计输入 / 计算过程 / 公式与表格，章节标题需形如「1 设计输入」</div>
             </template>
           </el-upload>
         </el-form-item>

@@ -65,7 +65,7 @@ const featureCards = [
   {
     icon: '📝',
     title: '计算书校验',
-    desc: '参数/过程/公式三轨预校验，校审人签审后发布',
+    desc: '参数/过程/公式分题型预校验，校审人签审后发布',
     action: '提交计算书',
     route: '/calc',
   },

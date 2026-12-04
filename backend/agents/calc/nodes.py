@@ -294,10 +294,15 @@ async def load_questions_meta_node(state: CalcState) -> dict:
 
 # backend/agents/calc/nodes.py（接 6.4）
 
-# ── 第一轨：设计输入参数数值复算（纯规则）────────────────────
+# ── 规则路径：设计输入参数数值核对（纯规则）────────────────────
 # 计算书不做选择题：参数天然是"带单位的数值 + 出处"。
 # 所以这里不比字符串，而是从正文中抽出「标签 → 数值 + 单位」，
 # 折到同一量纲后按相对误差判定；量纲不一致直接判实质错误。
+#
+# expected_value 支持两种形态：
+#   1) 单个对象：{"label": ..., "value": ..., "unit": ..., "tolerance": 0.02}
+#   2) 对象数组：[{...}, {...}]，用于一个「设计输入」章节里有多项参数
+#      （例如系统短路容量、基准电压、主变容量同时出现）。
 
 _NUM = r"[-+]?\d+(?:\.\d+)?"
 _UNIT_ALT = ("GVA|MVA|mVA|kVA|VA|Gvar|Mvar|mvar|kvar|var|"
@@ -334,28 +339,39 @@ def _to_base(value: float, unit: str):
 
 def _find_quantity(text: str, label: str, want_dim: str | None = None):
     """
-    在条目正文里找「标签」对应的取值，返回 (原始写法, 数值, 单位, 量纲)。
+    在条目正文里找「标签」对应的取值，返回 (原始写法, 数值, 单位, 量纲, 折算值)。
 
-    优先取标签附近（±40 字）且量纲相符的那个数，避免抓到同段落里的 10kV 电压等级；
-    标签附近只有量纲不符的数时照样返回它，让上层报"量纲不符"而不是"没找到"；
-    标签本身找不到时，退化为全文第一个量纲相符的数。
-
-    返回 (原始写法, 数值, 单位, 量纲, 折算值)；量纲为 None 表示单位无法识别。
+    取值写在标签后面是计算书的常规写法（“系统短路容量 Sk = 500 MVA”），
+    所以先只搜标签后 80 字；找不到再回退到标签前 40 字，最后才全文兜底。
+    这样不会把上一个参数的 37 kV 抢给下一个“10kV 侧基准电压”。
     """
     idx = text.find(label)
-    near = []
     if idx >= 0:
-        window = text[max(0, idx - 40): idx + 80]
-        center = min(idx, 40)
-        for m in _QUANTITY_RE.finditer(window):
+        after_start = idx + len(label)
+        after = []
+        for m in _QUANTITY_RE.finditer(text[after_start: after_start + 80]):
             base = _to_base(float(m.group(1)), m.group(2))
-            near.append((abs(m.start() - center), m, base))
-    if near:
-        good = [c for c in near if c[2] and (want_dim is None or c[2][0] == want_dim)]
-        pick = min(good or near, key=lambda x: x[0])
-        _, m, base = pick
-        return (m.group(0), float(m.group(1)), m.group(2),
-                base[0] if base else None, base[1] if base else None)
+            after.append((m, base))
+        if after:
+            good = [c for c in after if c[1] and
+                    (want_dim is None or c[1][0] == want_dim)]
+            m, base = (good or after)[0]
+            return (m.group(0), float(m.group(1)), m.group(2),
+                    base[0] if base else None, base[1] if base else None)
+
+        before_start = max(0, idx - 40)
+        before = []
+        for m in _QUANTITY_RE.finditer(text[before_start: idx]):
+            base = _to_base(float(m.group(1)), m.group(2))
+            before.append((m, base))
+        if before:
+            good = [c for c in before if c[1] and
+                    (want_dim is None or c[1][0] == want_dim)]
+            # 回退场景下取离标签最近的一个，也就是最后一个。
+            m, base = (good or before)[-1]
+            return (m.group(0), float(m.group(1)), m.group(2),
+                    base[0] if base else None, base[1] if base else None)
+
     for m in _QUANTITY_RE.finditer(text):
         base = _to_base(float(m.group(1)), m.group(2))
         if base and (want_dim is None or base[0] == want_dim):
@@ -363,16 +379,96 @@ def _find_quantity(text: str, label: str, want_dim: str | None = None):
     return None
 
 
+def _parse_param_specs(raw_spec: str) -> list[dict]:
+    """把 expected_value 解析成参数规格列表；单个对象/对象数组都兼容。"""
+    data = json.loads(raw_spec)
+    raw_specs = data if isinstance(data, list) else [data]
+
+    specs = []
+    for spec in raw_specs:
+        if not isinstance(spec, dict):
+            continue
+        try:
+            label = str(spec["label"]).strip()
+            target = float(spec["value"])
+            unit = str(spec["unit"]).strip()
+            tolerance = float(spec.get("tolerance", 0.02))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not label or not unit:
+            continue
+        specs.append({
+            "label": label,
+            "value": target,
+            "unit": unit,
+            "tolerance": tolerance,
+        })
+    return specs
+
+
+def _check_one_param(q: dict, spec: dict) -> dict:
+    """核对单个参数，返回可合并的明细结果。"""
+    label = spec["label"]
+    target = spec["value"]
+    unit = spec["unit"]
+    expected_text = f"{target:g} {unit}"
+
+    target_base = _to_base(target, unit)
+    if target_base is None:
+        return {
+            "label": label, "expected": expected_text, "found": "",
+            "ok": False, "needs_review": True, "relative_deviation": None,
+            "feedback": f"标准取值的单位「{unit}」无法识别，需校审人人工核对。",
+        }
+
+    found = _find_quantity(q["designer_input"], label, target_base[0])
+    if found is None:
+        return {
+            "label": label, "expected": expected_text, "found": "",
+            "ok": False, "needs_review": True, "relative_deviation": None,
+            "feedback": f"计算书中未找到「{label}」的取值，需校审人核对是否漏项。",
+        }
+
+    shown, _value, found_unit, found_dim, found_in_base = found
+    if found_dim is None:
+        return {
+            "label": label, "expected": expected_text, "found": shown,
+            "ok": False, "needs_review": True, "relative_deviation": None,
+            "feedback": f"「{label}」取值为 {shown}，单位无法识别，需校审人人工核对。",
+        }
+    if found_dim != target_base[0]:
+        return {
+            "label": label, "expected": expected_text, "found": shown,
+            "ok": False, "needs_review": False, "relative_deviation": None,
+            "feedback": f"「{label}」量纲不符：应为 {unit}，计算书写的是 {shown}。",
+        }
+
+    diff = abs(found_in_base - target_base[1])
+    rel = diff / abs(target_base[1]) if target_base[1] else diff
+    ok = rel <= spec["tolerance"]
+
+    return {
+        "label": label,
+        "expected": expected_text,
+        "found": shown,
+        "ok": ok,
+        "needs_review": False,
+        "relative_deviation": round(rel, 4),
+        "feedback": (
+            f"「{label}」取值 {shown}，与标准值 {expected_text} 一致。"
+            if ok else
+            f"「{label}」取值 {shown}，与标准值 {expected_text} "
+            f"偏差 {rel:.1%}，超出 ±{spec['tolerance']:.0%} 容差。"
+        ),
+    }
+
+
 async def _run_param_track(questions: list[dict]) -> list[dict]:
     """
-    第一轨：设计输入参数数值复算。纯规则、无 LLM，可解释、可复现。
+    规则路径：设计输入参数数值复算。纯规则、无 LLM，可解释、可复现。
 
-    expected_value 是数值规格 JSON：
-        {"label": "系统短路容量", "value": 500, "unit": "MVA", "tolerance": 0.02}
-    判定规则：
-        1. 量纲必须一致（kA 与 A 一致；kA 与 kV 属实质错误）
-        2. 数值按相对误差比较，默认容差 2%（规范取整、样本微差不算错）
-        3. 文档里找不到该参数 → 判漏项，转校审人人工确认
+    一个条目可以配置多个参数规格；得分按通过项数比例折算，任一项
+    找不到/单位不认识时标记 needs_review，交由校审人确认。
     """
     results = []
     for q in questions:
@@ -390,62 +486,37 @@ async def _run_param_track(questions: list[dict]) -> list[dict]:
         }
 
         try:
-            spec = json.loads(raw_spec)
-            label = str(spec["label"])
-            target = float(spec["value"])
-            unit = str(spec["unit"])
+            specs = _parse_param_specs(raw_spec)
         except Exception:
-            results.append({**base, "score": 0, "needs_review": True,
-                            "ai_feedback": "该条目的标准取值未按数值规格配置，需校审人人工核对。"})
+            specs = []
+
+        if not specs:
+            results.append({
+                **base, "score": 0, "needs_review": True,
+                "ai_feedback": "该条目的标准取值未按数值规格配置，需校审人人工核对。",
+            })
             continue
 
-        target_base = _to_base(target, unit)
-        if target_base is None:
-            results.append({**base, "score": 0, "needs_review": True,
-                            "ai_feedback": f"标准取值的单位「{unit}」无法识别，需校审人人工核对。"})
-            continue
-
-        found = _find_quantity(q["designer_input"], label, target_base[0])
-        if found is None:
-            results.append({**base, "score": 0, "needs_review": True,
-                            "ai_feedback": f"计算书中未找到「{label}」的取值，需校审人核对是否漏项。"})
-            continue
-
-        shown, _value, found_unit, found_dim, found_in_base = found
-        if found_dim is None:
-            results.append({**base, "score": 0, "needs_review": True,
-                            "is_correct": False, "found_value": shown,
-                            "ai_feedback": f"「{label}」取值为 {shown}，单位无法识别，需校审人人工核对。"})
-            continue
-        if found_dim != target_base[0]:
-            results.append({**base, "score": 0, "needs_review": False,
-                            "is_correct": False, "found_value": shown,
-                            "ai_feedback": f"「{label}」量纲不符：应为 {unit}，计算书写的是 {shown}。"})
-            continue
-
-        diff = abs(found_in_base - target_base[1])
-        rel = diff / abs(target_base[1]) if target_base[1] else diff
-        tol = float(spec.get("tolerance", 0.02))
-        ok = rel <= tol
+        checks = [_check_one_param(q, spec) for spec in specs]
+        passed = sum(1 for c in checks if c["ok"])
+        needs_review = any(c["needs_review"] for c in checks)
+        score = int(round(q["full_score"] * passed / len(checks)))
+        deviations = [c["relative_deviation"] for c in checks
+                      if c["relative_deviation"] is not None]
 
         results.append({
             **base,
-            "score": q["full_score"] if ok else 0,
-            "needs_review": False,
-            "is_correct": ok,
-            "found_value": shown,
-            "relative_deviation": round(rel, 4),
-            "ai_feedback": (
-                f"「{label}」取值 {shown}，与标准值 {target:g} {unit} 一致。"
-                if ok else
-                f"「{label}」取值 {shown}，与标准值 {target:g} {unit} "
-                f"偏差 {rel:.1%}，超出 ±{tol:.0%} 容差。"
-            ),
+            "score": score,
+            "needs_review": needs_review,
+            "is_correct": passed == len(checks),
+            "found_value": "；".join(c["found"] for c in checks if c["found"]),
+            "relative_deviation": max(deviations) if deviations else None,
+            "ai_feedback": "；".join(c["feedback"] for c in checks),
         })
     return results
 
 
-# ── 第二轨：LLM 语义评分（计算过程题）────────────────────────────
+# ── LLM 路径：计算过程语义评分 ───────────────────────────────
 
 async def _review_one_calc(q: dict) -> dict:
     """校验单道计算过程题，两步流程：先 Think Tool 推理，再结构化评分。"""
@@ -506,55 +577,6 @@ async def _review_one_calc(q: dict) -> dict:
         "ai_feedback": result.overall_comment,
         "check_results": [p.model_dump() for p in result.check_results],
     }
-
-
-async def _run_calc_track(questions: list[dict]) -> list[dict]:
-    """
-    计算过程题校验，每 3 题一组并行处理。
-
-    并行策略：
-        把 N 道计算过程题切成 ⌈N/3⌉ 个组，组内 asyncio.gather 并行，
-        组间顺序执行。目的是避免同时发起几十个 LLM 请求导致 API 限速。
-    """
-    # print(f'进入方法中')
-    if not questions:
-        return []
-
-    GROUP_SIZE = 3
-    groups = [questions[i:i + GROUP_SIZE] for i in range(0, len(questions), GROUP_SIZE)]
-
-    all_results = []
-    for group in groups:
-        group_results = await asyncio.gather(
-            *[_review_one_calc(q) for q in group],
-            return_exceptions=True,
-        )
-        for q, result in zip(group, group_results):
-            if isinstance(result, Exception):
-                # 单题失败降级：标记 needs_review=True，不阻断整批
-                logger.warning(
-                    "subjective_track.question_failed",
-                    item_id=q["item_id"],
-                    error=str(result),
-                )
-                all_results.append({
-                    "item_id": q["item_id"],
-                    "item_no": q["item_no"],
-                    "item_type": "calc_process",
-                    "clause_tag": q.get("clause_tag", ""),
-                    "content": q.get("content", ""),
-                    "designer_input": q["designer_input"],
-                    "score": 0,
-                    "full_score": q["full_score"],
-                    "needs_review": True,
-                    "confidence": 0.0,
-                    "ai_feedback": "AI 评分失败，已标记需校审人人工校验",
-                    "check_results": [],
-                })
-            else:
-                all_results.append(result)
-
-    return all_results
 
 
 async def _review_one_formula(q: dict) -> dict:
@@ -636,8 +658,10 @@ async def _llm_formula_review(
     try:  # 解析可能失败，包 try
         data = json.loads(raw)  # 把回复解析成字典
         feedback = data.get("feedback", [])  # 取逐条评语列表（缺省空列表）
-        score = min(int(data.get("score", 0)), full_score)  # 取分数，封顶到满分
-        confidence = float(data.get("confidence", 0))  # 取把握度（缺省 0）
+        if not isinstance(feedback, list):
+            feedback = [str(feedback)]
+        score = max(0, min(int(data.get("score", 0)), full_score))  # 取分数，夹在 0~满分
+        confidence = max(0.0, min(float(data.get("confidence", 0)), 1.0))  # 取把握度，夹在 0~1
     except Exception:  # 模型没返回合法 JSON
         # JSON 解析失败时的降级：不崩，给 0 分 + 把握度 0（→ 必复核）+ 提示人工
         feedback = ["代码评估结果解析失败，请校审人人工复核"]
@@ -647,67 +671,112 @@ async def _llm_formula_review(
     return feedback, score, confidence  # 返回（评语列表, 得分, 把握度）
 
 
-async def _run_formula_track(questions: list[dict]) -> list[dict]:
-    """
-    公式与表格核查题校验入口：顺序逐条校验（公式与表格核查题一般数量少，不必并行）。
+LLM_CONCURRENCY = 3
 
-    参数 questions：本卷里所有「公式与表格核查题」的合并核查条目字典列表（来自 6.4 的合并结果，
-                    已按题型筛选，这里只会收到 item_type == "formula_table" 的题）。
-    返回：每道公式与表格核查题的校验结果字典组成的列表。
+
+def _llm_failure_result(q: dict, _error: Exception) -> dict:
+    """单条 LLM 校验失败时的降级结果：不阻断整批，交校审人人工复核。"""
+    base = {
+        "item_id": q["item_id"],
+        "item_no": q["item_no"],
+        "item_type": q["item_type"],
+        "clause_tag": q.get("clause_tag", ""),
+        "content": q.get("content", ""),
+        "designer_input": q["designer_input"],
+        "score": 0,
+        "full_score": q["full_score"],
+        "needs_review": True,
+        "confidence": 0.0,
+    }
+    if q.get("item_type") == "formula_table":
+        return {
+            **base,
+            "quality_feedback": [],
+            "ai_feedback": "AI 公式/表格核查失败，已标记需校审人人工校验",
+        }
+    return {
+        **base,
+        "check_results": [],
+        "ai_feedback": "AI 评分失败，已标记需校审人人工校验",
+    }
+
+
+async def _run_llm_track(questions: list[dict]) -> list[dict]:
     """
-    if not questions:  # 没有公式与表格核查题（空列表）
-        return []  # 直接返回空，省去后续循环
-    results = []  # 收集每道题的校验结果
-    for q in questions:  # 逐道公式与表格核查题处理
-        results.append(await _review_one_formula(q))  # 调用单题校验，await 等它出结果
-    return results  # 返回全部公式与表格核查题的校验结果
+    统一 LLM 路径：按 item_type 选择 prompt，所有条目共用一个并发池。
+
+    之前 calc_process 按 3 条一组、formula_table 顺序跑，实际是两个互不相干的
+    小队列；现在统一用一个 Semaphore 控制并发，限流/超时/降级只维护一套。
+    """
+    if not questions:
+        return []
+
+    semaphore = asyncio.Semaphore(LLM_CONCURRENCY)
+
+    async def _guarded(q: dict) -> dict:
+        async with semaphore:
+            try:
+                if q.get("item_type") == "formula_table":
+                    return await _review_one_formula(q)
+                return await _review_one_calc(q)
+            except Exception as e:
+                logger.warning(
+                    "llm_track.item_failed",
+                    item_id=q.get("item_id"),
+                    item_type=q.get("item_type"),
+                    error=str(e),
+                )
+                return _llm_failure_result(q, e)
+
+    results = await asyncio.gather(*(_guarded(q) for q in questions))
+    results.sort(key=lambda x: x.get("item_no", 0))
+    return results
 
 
 # ──────────────────────────────────────────────────────────────
-# 节点3：run_three_tracks — 三轨并行校验
+# 节点3：run_checks_by_type — 按题型分流校验
 # ──────────────────────────────────────────────────────────────
 
-async def run_three_tracks_node(state: CalcState) -> dict:
+async def run_checks_by_type_node(state: CalcState) -> dict:
     """
-    三轨并行校验：
-        第一轨：规则引擎（设计输入参数：单位换算 + 数值容差比对）
-        第二轨：LLM 分步复核（计算过程与结论，按 3 条一组并行）
-        第三轨：LLM 一致性核查（公式、表格、规范引用，顺序执行）
+    按题型分流校验，而不是三道独立校验交叉投票：
 
-    asyncio.gather(return_exceptions=True)：
-        某一轨抛异常不会中断其他轨，异常作为返回值处理。
-        失败的轨结果置为空列表，其余轨正常写入 State。
+        input_param   → 规则路径（单位换算 + 数值容差）
+        calc_process  → 统一 LLM 池，分步评分
+        formula_table → 统一 LLM 池，一致性核查
+
+    一条章节只会落到一种评法，不存在“同一条目被三道校验各判一次”。
+    规则路径和 LLM 路径并发启动；LLM 路径内部再用 Semaphore 控制并发，
+    单条失败只降级该条，不阻断整批。
     """
     questions = state["parsed_items"]
-    print(f'questions: {questions}')
     param_qs = [q for q in questions if q["item_type"] == "input_param"]
-    calc_qs = [q for q in questions if q["item_type"] == "calc_process"]
-    formula_qs = [q for q in questions if q["item_type"] == "formula_table"]
+    llm_qs = [q for q in questions if q["item_type"] in ("calc_process", "formula_table")]
     logger.info(
-        "three_tracks.start",
+        "checks_by_type.start",
         input_param=len(param_qs),
-        calc_process=len(calc_qs),
-        formula_table=len(formula_qs),
+        calc_process=sum(1 for q in llm_qs if q["item_type"] == "calc_process"),
+        formula_table=sum(1 for q in llm_qs if q["item_type"] == "formula_table"),
     )
-    # 三轨并行启动，任何一轨失败不影响其他轨
-    raw = await asyncio.gather(
+
+    param_results, llm_results = await asyncio.gather(
         _run_param_track(param_qs),
-        _run_calc_track(calc_qs),
-        _run_formula_track(formula_qs),
+        _run_llm_track(llm_qs),
         return_exceptions=True,
     )
 
-    param_results = raw[0] if not isinstance(raw[0], Exception) else []
-    calc_results = raw[1] if not isinstance(raw[1], Exception) else []
-    formula_results = raw[2] if not isinstance(raw[2], Exception) else []
+    if isinstance(param_results, Exception):
+        logger.error("checks_by_type.rule_failed", error=str(param_results))
+        param_results = []
+    if isinstance(llm_results, Exception):
+        logger.error("checks_by_type.llm_failed", error=str(llm_results))
+        llm_results = []
 
-    # 记录失败信息（不影响正常流程）
-    for name, exc in zip(["input_param", "calc_process", "formula_table"], raw):
-        if isinstance(exc, Exception):
-            logger.error(f"three_tracks.{name}_failed", error=str(exc))
+    calc_results = [r for r in llm_results if r.get("item_type") == "calc_process"]
+    formula_results = [r for r in llm_results if r.get("item_type") == "formula_table"]
 
     logger.info(
-        "three_tracks.done",
+        "checks_by_type.done",
         input_param_done=len(param_results),
         calc_process_done=len(calc_results),
         formula_table_done=len(formula_results),
@@ -726,7 +795,7 @@ async def run_three_tracks_node(state: CalcState) -> dict:
 
 async def aggregate_results_node(state: CalcState) -> dict:
     """
-    合并三轨结果，按条目号排序，计算总分和需复核题数。
+    合并按题型分流的校验结果，按条目号排序，计算总分和需复核题数。
 
     pre_review_summary 是后续 HitL 展示给校审人的核心数据结构。
     """
@@ -735,7 +804,7 @@ async def aggregate_results_node(state: CalcState) -> dict:
             + state.get("calc_results", [])
             + state.get("formula_results", [])
     )
-    # 某条轨道整体失败时，对应条目会缺席——补占位结果，保证满分口径 = 计算书总分，
+    # 某类校验整体失败时，对应条目会缺席——补占位结果，保证满分口径 = 计算书总分，
     # 避免“AI 失败反而让分母变小、得分率虚高”，并由校审人人工补评。
     evaluated_ids = {r.get("item_id") for r in all_results}
     for q in state.get("parsed_items", []):
@@ -749,7 +818,7 @@ async def aggregate_results_node(state: CalcState) -> dict:
             "expected_value":  q.get("expected_value", ""),
             "score":           0,
             "full_score":      q.get("full_score", 0),
-            "ai_feedback":     "该条目所属校验轨道失败，未自动评分，需校审人人工复核。",
+            "ai_feedback":     "该条目所属校验类型失败，未自动评分，需校审人人工复核。",
             "reviewer_comment": "",
             "needs_review":    True,
             "track_failed":    True,
@@ -793,7 +862,7 @@ async def analyze_issue_tags_node(state: CalcState) -> dict:
 
     # print(f'all_results: {all_results}')
     # print("*"*80)
-    # 收集失分题（得分 < 满分）；轨道失败的占位条目不参与高频问题画像
+    # 收集失分题（得分 < 满分）；校验失败的占位条目不参与高频问题画像
     wrong_questions = [
         r for r in all_results
         if r.get("score", 0) < r.get("full_score", 1) and not r.get("track_failed")
@@ -1092,14 +1161,14 @@ if __name__ == '__main__':
     #     # code_question = result2["parsed_items"][4]
     #     # print(f'code_question: {code_question}')
     #     # result4 = await _review_one_calc(q=subject_question)
-    #     # result4 = await _run_calc_track([subject_question,subject_question,subject_question])
+    #     # result4 = await _run_llm_track([subject_question,subject_question,subject_question])
     #     # print(result4)
     #     # result5  = await _review_one_formula(q=code_question)
-    #     # result6  = await _run_formula_track([code_question])
+    #     # result6  = await _run_llm_track([code_question])
     #     # print(f"result6: {result6}")
     #     state.update(result2)
-    #     # 三轨并行校验计算书
-    #     result3 = await run_three_tracks_node(state)
+    #     # 按题型分流校验计算书
+    #     result3 = await run_checks_by_type_node(state)
     #     # print(f'result3: {result3.keys()}')
     #     # print(f'result3["param_results"]: {result3["param_results"]}')
     #     # print(f'result3["calc_results"]: {result3["calc_results"]}')
