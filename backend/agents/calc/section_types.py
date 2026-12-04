@@ -12,17 +12,14 @@ import json
 import re
 
 
-# 单位与 nodes._UNIT_ALT 保持一致；这里只用于从标准计算书里抽数值规格。
-_UNIT_ALT = (
-    "GVA|MVA|mVA|kVA|VA|Gvar|Mvar|mvar|kvar|var|"
-    "GW|MW|mW|kW|W|kV|mV|V|kA|mA|A|mm²|mm2|km|ms|m|s|%|MΩ|kΩ|Ω"
-)
+# 保留完整单位；评分阶段将未知量纲送人工核对。
+UNIT_TOKEN = r"[A-Za-zµμΩ°℃%％]+[A-Za-z0-9µμΩ°℃%％²³⁰-⁹]*(?:[ \t]*[/／·⋅*^][ \t]*[-+A-Za-z0-9µμΩ°℃²³⁰-⁹]+)*"
 
 # 一行里只认「标签 = 数值 单位」这种明确写法，避免把叙述句里的
 # “本工程为 35kV 变电站”“装设 2 台主变”误抽成参数。
 _PARAM_SEGMENT_RE = re.compile(
     r"^\s*(?P<label>[^=＝]{2,40}?)\s*[=＝]\s*"
-    rf"(?P<value>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_ALT})"
+    rf"(?P<value>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{UNIT_TOKEN})"
 )
 
 _INPUT_HEADER_HINTS = ("设计输入", "原始资料", "基础数据", "提资", "负荷计算")

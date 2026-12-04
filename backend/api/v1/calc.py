@@ -14,7 +14,7 @@ from backend.agents.calc.graph import build_calc_graph
 from backend.agents.calc.nodes import parse_calc_docx
 from backend.agents.calc.section_types import classify_section
 from backend.dependencies import get_current_user, require_roles, AsyncSessionLocal
-from backend.core.memory import build_config
+from backend.core.memory import build_config, build_thread_id
 from backend.core.logger import get_logger
 
 router = APIRouter()
@@ -513,15 +513,13 @@ async def get_my_submission(
 @router.get("/submissions/{submission_id}/review")
 async def get_submission_review(
     submission_id: str,
-    current_user:  dict = Depends(get_current_user),
+    current_user:  dict = Depends(require_roles("reviewer", "admin")),
 ):
     """校审人获取 AI 预校验详情（从检查点读取图暂停时的 State）"""
-    config = {"configurable": {"thread_id": await _get_thread_id(submission_id)}}
+    config = {"configurable": {"thread_id": await _get_thread_id(submission_id, current_user["tenant_id"])}}
 
     try:
         state_snapshot = await _get_calc_graph().aget_state(config)
-        print(f'state: {state_snapshot}')
-        print(f'state: {state_snapshot.values}')
     except Exception as e:
         raise HTTPException(status_code=404, detail=f"找不到该提交记录的校验状态：{e}")
 
@@ -539,21 +537,19 @@ async def get_submission_review(
 
 # ── 辅助函数：从 DB 获取 thread_id ─────────────────────
 
-async def _get_thread_id(submission_id: str) -> str:
-    """从 calc_submissions 取 designer_id，拼成检查点的 thread_id"""
-    from backend.core.memory import build_thread_id
-    try:
-        async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                text("SELECT designer_id FROM calc_submissions WHERE id = :sid"),
-                {"sid": submission_id},
-            )
-            row = result.fetchone()
-            if row:
-                return build_thread_id(str(row[0]), submission_id)
-    except Exception as e:
-        logger.warning("exam.get_thread_id_failed", submission_id=submission_id, error=str(e))
-    return f"designer_unknown_session_{submission_id}"
+async def _get_thread_id(submission_id: str, tenant_id: str, *, pending_only: bool = False) -> str:
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            text("SELECT designer_id, status FROM calc_submissions "
+                 "WHERE id = :sid AND tenant_id = :tenant_id"),
+            {"sid": submission_id, "tenant_id": tenant_id},
+        )
+        row = result.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="提交记录不存在")
+    if pending_only and row.status != "pending_review":
+        raise HTTPException(status_code=409, detail="仅待签审的提交可以确认")
+    return build_thread_id(str(row.designer_id), submission_id)
 
 
 @router.get("/pending-reviews")
@@ -589,7 +585,7 @@ async def get_pending_reviews(
 
         # 从检查点读取 AI 预校验结果（图暂停时保存的 State）
         try:
-            thread_id = await _get_thread_id(submission_id)
+            thread_id = build_thread_id(str(row["designer_id"]), submission_id)
             config    = {"configurable": {"thread_id": thread_id}}
             snapshot  = await _get_calc_graph().aget_state(config)
             if snapshot and snapshot.values:
@@ -637,7 +633,7 @@ async def confirm_review(
             detail="action 只能是 approve 或 modify",
         )
 
-    thread_id = await _get_thread_id(submission_id)
+    thread_id = await _get_thread_id(submission_id, current_user["tenant_id"], pending_only=True)
     config    = {"configurable": {"thread_id": thread_id}}
 
     decision = {

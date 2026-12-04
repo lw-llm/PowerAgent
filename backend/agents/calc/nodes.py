@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from langgraph.types import interrupt
 
+from backend.agents.calc.section_types import UNIT_TOKEN
 from backend.agents.calc.state import (
     CalcState,
     CalcStepReviewResult,
@@ -305,9 +306,11 @@ async def load_questions_meta_node(state: CalcState) -> dict:
 #      （例如系统短路容量、基准电压、主变容量同时出现）。
 
 _NUM = r"[-+]?\d+(?:\.\d+)?"
-_UNIT_ALT = ("GVA|MVA|mVA|kVA|VA|Gvar|Mvar|mvar|kvar|var|"
-             "GW|MW|mW|kW|W|kV|mV|V|kA|mA|A|mm²|mm2|km|ms|m|s|%|MΩ|kΩ|Ω")
-_QUANTITY_RE = re.compile(rf"({_NUM})\s*({_UNIT_ALT})")
+# 只接受紧跟标签的数值，允许工程代号、赋值符号和相邻表格单元格。
+_PARAM_VALUE = re.compile(
+    rf"[ \t]*(?:[A-Za-z][A-Za-z0-9_%]*[ \t]*)?"
+    rf"(?:[=＝:：|]|取值为|取值|为|取)?[ \t]*({_NUM})[ \t]*({UNIT_TOKEN})"
+)
 
 # 单位 → (量纲, 折算到基准单位的系数)。大小写敏感：M=兆、m=毫
 _UNIT_FACTORS = {
@@ -337,45 +340,13 @@ def _to_base(value: float, unit: str):
     return factor[0], value * factor[1]
 
 
-def _find_quantity(text: str, label: str, want_dim: str | None = None):
-    """
-    在条目正文里找「标签」对应的取值，返回 (原始写法, 数值, 单位, 量纲, 折算值)。
-
-    取值写在标签后面是计算书的常规写法（“系统短路容量 Sk = 500 MVA”），
-    所以先只搜标签后 80 字；找不到再回退到标签前 40 字，最后才全文兜底。
-    这样不会把上一个参数的 37 kV 抢给下一个“10kV 侧基准电压”。
-    """
-    idx = text.find(label)
-    if idx >= 0:
-        after_start = idx + len(label)
-        after = []
-        for m in _QUANTITY_RE.finditer(text[after_start: after_start + 80]):
-            base = _to_base(float(m.group(1)), m.group(2))
-            after.append((m, base))
-        if after:
-            good = [c for c in after if c[1] and
-                    (want_dim is None or c[1][0] == want_dim)]
-            m, base = (good or after)[0]
-            return (m.group(0), float(m.group(1)), m.group(2),
-                    base[0] if base else None, base[1] if base else None)
-
-        before_start = max(0, idx - 40)
-        before = []
-        for m in _QUANTITY_RE.finditer(text[before_start: idx]):
-            base = _to_base(float(m.group(1)), m.group(2))
-            before.append((m, base))
-        if before:
-            good = [c for c in before if c[1] and
-                    (want_dim is None or c[1][0] == want_dim)]
-            # 回退场景下取离标签最近的一个，也就是最后一个。
-            m, base = (good or before)[-1]
-            return (m.group(0), float(m.group(1)), m.group(2),
-                    base[0] if base else None, base[1] if base else None)
-
-    for m in _QUANTITY_RE.finditer(text):
-        base = _to_base(float(m.group(1)), m.group(2))
-        if base and (want_dim is None or base[0] == want_dim):
-            return m.group(0), float(m.group(1)), m.group(2), base[0], base[1]
+def _find_quantity(text: str, label: str):
+    for occurrence in re.finditer(re.escape(label), text):
+        match = _PARAM_VALUE.match(text, occurrence.end())
+        if match:
+            value, unit = float(match[1]), match[2]
+            base = _to_base(value, unit)
+            return match[1] + " " + unit, value, unit, base[0] if base else None, base[1] if base else None
     return None
 
 
@@ -421,7 +392,7 @@ def _check_one_param(q: dict, spec: dict) -> dict:
             "feedback": f"标准取值的单位「{unit}」无法识别，需校审人人工核对。",
         }
 
-    found = _find_quantity(q["designer_input"], label, target_base[0])
+    found = _find_quantity(q["designer_input"], label)
     if found is None:
         return {
             "label": label, "expected": expected_text, "found": "",

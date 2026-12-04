@@ -121,16 +121,9 @@ def extract_docx_text(docx_path: str) -> dict:
 
     # doc.paragraphs 会漏掉表格；必须按 body 子节点原始顺序遍历（含内容控件）。
     for block in _iter_blocks(doc.element.body, doc):
-        if isinstance(block, Table):
-            block_text = _table_to_text(block)
-            if block_text and block_text not in seen:
-                seen.add(block_text)
-                parts.append(block_text)
-        else:
-            text = _paragraph_text(block)
-            if text and text not in seen:
-                seen.add(text)
-                parts.append(text)
+        text = _table_to_text(block) if isinstance(block, Table) else _paragraph_text(block)
+        if text:
+            parts.append(text)
 
     raw_text = "\n".join(parts).strip()
     # Word 没有固定分页，page_count 置 0；下游只把它当展示字段，不参与评分。
