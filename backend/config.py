@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     # ── Web 搜索（Tavily 可选；留空则自动用免费的 DuckDuckGo）──
     tavily_api_key: str = ""
 
+    # ── 语音（ASR / TTS，OpenAI 兼容接口）──
+    # 留空 API Key 则视为未配置：前端自动降级到浏览器 Web Speech API
+    voice_asr_base_url: str = "https://api.openai.com/v1"
+    voice_asr_api_key: str = ""
+    voice_asr_model: str = "whisper-1"
+    voice_asr_language: str = "zh"
+    voice_tts_base_url: str = "https://api.openai.com/v1"
+    voice_tts_api_key: str = ""
+    voice_tts_model: str = "tts-1"
+    voice_tts_voice: str = "alloy"
+    voice_timeout_seconds: float = 60.0       # 单次 ASR/TTS 调用超时
+    voice_max_audio_mb: int = 10              # 上传录音大小上限
+    voice_max_tts_chars: int = 2000           # 单次朗读文本上限
+
     # ── 应用基础配置 ──
     app_env: str = "local"                     # 运行环境标识
     app_debug: bool = False                    # 是否调试模式

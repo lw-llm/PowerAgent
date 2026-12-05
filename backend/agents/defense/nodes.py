@@ -31,6 +31,7 @@ logger = get_logger(__name__)            # 本模块日志器
 
 DEFAULT_MAX_TURNS = 40                    # 一场答辩的总轮数上限（兜底防止无限进行）
 MAX_FOLLOWUP_PER_QUESTION = 2            # 同一道题最多追问几次
+DEFAULT_SPECIALTY = "电气工程"           # 状态缺专业方向时的兜底（本域为电气设计）
 
 # 各阶段「最少 / 最多」轮数（check_stage 用，详见 7.5）
 STAGE_MIN_TURNS = {
@@ -252,7 +253,7 @@ async def load_context_node(state: DefenseState) -> dict:
         })
 
         design_review_id = state.get("design_review_id")  # 设计文件联动 ID（可能为空）
-        target = state.get("specialty", "")         # 目标专业方向
+        target = state.get("specialty") or DEFAULT_SPECIALTY  # 目标专业方向
 
         async def _noop_design():                    # 没有设计文件 ID 时的占位协程（返回空）
             return {}
@@ -558,7 +559,7 @@ async def generate_response_node(state: DefenseState) -> dict:
 
 def _build_system_with_summary(state: DefenseState) -> str:
     """构建包含历史摘要的 System Prompt（有摘要就追加，让答辩专家"记得"早前对话）。"""
-    position = state.get("specialty", "软件工程师")  # 专业方向
+    position = state.get("specialty") or DEFAULT_SPECIALTY  # 专业方向
     system   = SYSTEM_PROMPT.format(position=position)    # 渲染系统提示词
     summary  = state.get("existing_summary")              # 历史摘要（可能为空）
     if summary:                                           # 有摘要才追加
@@ -588,7 +589,7 @@ def _build_messages(
 async def _respond_warmup(state: DefenseState) -> tuple[str, dict]:
     """破冰热身阶段：只生成欢迎开场白，邀请设计成果介绍（WARMUP 仅 1 轮）。"""
     messages = state.get("messages", [])                 # 对话历史
-    position = state.get("specialty", "软件工程师") # 专业方向
+    position = state.get("specialty") or DEFAULT_SPECIALTY # 专业方向
     system   = _build_system_with_summary(state)         # 带摘要的 System Prompt
 
     prompt = WARMUP_PROMPT["opening"].format(position=position)  # 开场白 Prompt
@@ -616,7 +617,7 @@ async def _respond_tech_base(state: DefenseState) -> tuple[str, dict]:
     current_q      = state.get("current_question")       # 当前题
     bank           = state.get("question_bank", [])      # 题库
     stage_turns    = state.get("stage_turn_count", 0)    # 本阶段轮数
-    position       = state.get("specialty", "软件工程师")  # 专业方向
+    position       = state.get("specialty") or DEFAULT_SPECIALTY  # 专业方向
     system         = _build_system_with_summary(state)   # 带摘要的 System Prompt
     updates: dict  = {}                                  # 收集要写回的字段
 
@@ -711,7 +712,7 @@ async def _respond_project(state: DefenseState) -> tuple[str, dict]:
     projects       = state.get("project_refs", [])    # 设计文件项目
     projects_asked = state.get("projects_asked", [])     # 已深挖的项目名
     current_q      = state.get("current_question")       # 当前项目（dict）
-    position       = state.get("specialty", "工程师")  # 专业方向
+    position       = state.get("specialty") or DEFAULT_SPECIALTY  # 专业方向
     system         = _build_system_with_summary(state)   # 带摘要的 System Prompt
     updates: dict  = {}                                  # 收集要写回的字段
 
@@ -789,7 +790,7 @@ async def _respond_closing(state: DefenseState) -> tuple[str, dict]:
     """
     messages    = state.get("messages", [])              # 对话历史
     stage_turns = state.get("stage_turn_count", 0)       # 本阶段轮数
-    position    = state.get("specialty", "工程师")  # 专业方向
+    position    = state.get("specialty") or DEFAULT_SPECIALTY  # 专业方向
     system      = _build_system_with_summary(state)      # 带摘要的 System Prompt
 
     if stage_turns <= 1:                                 # 刚进 CLOSING：邀请设计人员提问
@@ -821,7 +822,7 @@ async def generate_report_node(state: DefenseState) -> dict:
     """
     messages  = state.get("messages", [])                # 完整对话
     summary   = state.get("existing_summary", "")        # 历史摘要
-    position  = state.get("specialty", "软件工程师") # 专业方向
+    position  = state.get("specialty") or DEFAULT_SPECIALTY # 专业方向
 
     # 取最近 40 条对话，只保留设计人员/答辩专家消息，格式化成文本
     recent_messages = [
@@ -979,7 +980,7 @@ async def save_memory_node(state: DefenseState) -> dict:
                     "designer_id":       designer_id,
                     "session_id":       session_id,
                     "thread_id":        thread_id,
-                    "specialty":  state.get("specialty", ""),
+                    "specialty":  state.get("specialty") or DEFAULT_SPECIALTY,
                     "design_review_id": state.get("design_review_id"),
                     "summary":          summary,                        # 最新摘要
                 },

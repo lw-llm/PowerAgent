@@ -103,8 +103,29 @@
             placeholder="输入你的回答，Ctrl+Enter 发送"
             resize="none"
             :disabled="loading || isFinished"
-            @keydown.ctrl.enter="sendMessage"
+            @keydown.ctrl.enter="sendMessage()"
           />
+
+          <div class="voice-bar">
+            <el-button
+              circle
+              :type="isRecording ? 'danger' : 'default'"
+              :loading="isTranscribing"
+              :disabled="loading || isFinished || !voiceSupported || !statusLoaded"
+              :title="isRecording ? '停止录音' : '点击说话'"
+              aria-label="语音输入"
+              @click="toggleVoice"
+            >
+              <el-icon v-if="!isTranscribing"><Microphone /></el-icon>
+            </el-button>
+            <span class="voice-hint" :class="{ 'voice-error': !!voiceError }">{{ voiceHint }}</span>
+            <div class="voice-actions">
+              <el-button v-if="isSpeaking" link type="primary" @click="stopSpeaking">
+                停止朗读
+              </el-button>
+              <el-checkbox v-model="autoSpeak" :disabled="!ttsSupported">自动朗读</el-checkbox>
+            </div>
+          </div>
 
           <div class="input-actions">
             <!-- 左侧：轮次 -->
@@ -127,7 +148,7 @@
                 type="primary"
                 :loading="loading"
                 :disabled="!inputText.trim() || isFinished"
-                @click="sendMessage"
+                @click="sendMessage()"
               >
                 发送
               </el-button>
@@ -140,13 +161,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Microphone } from '@element-plus/icons-vue'
 import ChatBubble from '@/components/chat/ChatBubble.vue'
 import MarkdownRenderer from '@/components/chat/MarkdownRenderer.vue'
 import StageProgressBar from '@/components/defense/StageProgressBar.vue'
 import { defenseApi, type DefenseReport } from '@/api/defense'
+import { useDefenseVoice } from '@/composables/useDefenseVoice'
 import client from '@/api/client'
 
 interface Message { role: 'user' | 'assistant'; content: string }
@@ -166,12 +189,43 @@ const isFinished = ref(false)
 const report = ref<DefenseReport | null>(null)
 const messagesEl = ref<HTMLElement>()
 
+const {
+  statusLoaded,
+  isRecording,
+  isTranscribing,
+  isSpeaking,
+  error: voiceError,
+  autoSpeak,
+  supported: voiceSupported,
+  ttsSupported,
+  loadStatus: loadVoiceStatus,
+  toggle: toggleVoice,
+  speak: speakReply,
+  stopSpeaking,
+} = useDefenseVoice({ onTranscript: handleVoiceTranscript })
+
+const voiceHint = computed(() => {
+  if (voiceError.value) return voiceError.value
+  if (!statusLoaded.value) return '正在检查语音服务…'
+  if (isRecording.value) return '正在录音，再点一次结束'
+  if (isTranscribing.value) return '正在识别…'
+  if (isSpeaking.value) return '正在朗读…'
+  if (!voiceSupported.value) return '当前浏览器不支持语音识别，请用 Chrome/Edge 或配置云端 ASR'
+  return '点击麦克风说话，识别后自动发送'
+})
+
+function handleVoiceTranscript(text: string) {
+  inputText.value = text
+  void sendMessage(text)
+}
+
 
 // ── 发送消息（流式） ──────────────────────────────────────────
-async function sendMessage() {
-  const text = inputText.value.trim()
+async function sendMessage(textOverride?: string) {
+  const text = (textOverride ?? inputText.value).trim()
   if (!text || loading.value) return
 
+  stopSpeaking()
   messages.value.push({ role: 'user', content: text })
   inputText.value = ''
   loading.value = true
@@ -218,12 +272,17 @@ async function sendMessage() {
           await fetchReport()
         }
 
+        if (autoSpeak.value && replyContent) {
+          void speakReply(replyContent)
+        }
+
         loading.value = false
         await scrollToBottom()
         resolve()
       },
       onError: async (_err) => {
         streamingReply.value = false
+        stopSpeaking()
         // 若已插入气泡但内容为空，移除避免残留
         if (streamBubbleIndex !== -1 && !messages.value[streamBubbleIndex]?.content) {
           messages.value.splice(streamBubbleIndex, 1)
@@ -238,8 +297,7 @@ async function sendMessage() {
 }
 
 async function endDefense() {
-  inputText.value = '结束答辩'
-  await sendMessage()
+  await sendMessage('结束答辩')
 }
 
 async function fetchReport() {
@@ -260,6 +318,8 @@ async function scrollToBottom() {
 
 // ── 生命周期 ──────────────────────────────────────────────────
 onMounted(async () => {
+  void loadVoiceStatus()
+
   const openingMessage = (history.state as any)?.openingMessage
   if (openingMessage) {
     messages.value.push({ role: 'assistant', content: openingMessage })
@@ -288,6 +348,24 @@ onMounted(async () => {
   padding: 8px 0;
 }
 .chat-input-area { border-top: 1px solid #f0f0f0; padding-top: 12px; margin-top: 12px; }
+.voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.voice-hint {
+  flex: 1;
+  font-size: 12px;
+  color: #8c8c8c;
+  line-height: 1.5;
+}
+.voice-hint.voice-error { color: #d4380d; }
+.voice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .input-actions {
   display: flex;
   justify-content: space-between;

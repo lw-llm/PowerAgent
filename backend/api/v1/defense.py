@@ -3,7 +3,8 @@
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
@@ -11,8 +12,15 @@ from sqlalchemy import text
 
 from backend.agents.defense.graph import build_defense_graph
 from backend.agents.defense.state import DefenseStage
+from backend.config import get_settings
 from backend.core.logger import get_logger
 from backend.core.memory import build_thread_id, build_config
+from backend.core.voice import (
+    VoiceNotConfigured,
+    VoiceProviderError,
+    synthesize_speech,
+    transcribe_audio,
+)
 from backend.dependencies import AsyncSessionLocal, get_current_user
 
 router = APIRouter()
@@ -27,6 +35,10 @@ class StartSessionRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str                           # 设计人员这一轮发的消息
+
+
+class VoiceTtsRequest(BaseModel):
+    text: str                              # 需要朗读的文本（前端已去 Markdown）
 
 @router.post("/sessions", status_code=201)
 async def start_session(
@@ -268,7 +280,7 @@ async def chat_stream(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    SSE 流式接口，适配语音交互模式（边生成边推 token）。
+    SSE 流式文本接口（逐 token 推送；语音输入/输出由 /voice/asr、/voice/tts 提供）。
 
     请求：{message}
     响应：text/event-stream，逐条 data: 事件——
@@ -279,8 +291,13 @@ async def chat_stream(
 
     async with AsyncSessionLocal() as db:                # 验证会话归属
         result = await db.execute(
-            text("SELECT session_id FROM defense_sessions WHERE session_id = :sid AND tenant_id = :tid"),
-            {"sid": session_id, "tid": tenant_id},
+            text("""
+                SELECT session_id FROM defense_sessions
+                WHERE session_id = :sid
+                  AND tenant_id = :tid
+                  AND designer_id = :did
+            """),
+            {"sid": session_id, "tid": tenant_id, "did": designer_id},
         )
         if not result.fetchone():
             raise HTTPException(status_code=404, detail="答辩会话不存在")
@@ -347,6 +364,98 @@ async def chat_stream(
             }
 
     return EventSourceResponse(event_generator())        # 用 SSE 响应包装生成器
+
+
+_ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/ogg",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/mpeg",
+    "audio/mp4",
+    "audio/m4a",
+    "audio/x-m4a",
+    "application/octet-stream",   # 部分浏览器/移动端不带准确 MIME
+}
+
+
+@router.get("/voice/status")
+async def voice_status(_current_user: dict = Depends(get_current_user)):
+    """告诉前端云端 ASR/TTS 是否可用；未配置时前端走浏览器 Web Speech 兜底。"""
+    settings = get_settings()
+    return {
+        "asr": bool(settings.voice_asr_api_key and settings.voice_asr_base_url),
+        "tts": bool(settings.voice_tts_api_key and settings.voice_tts_base_url),
+        "max_audio_mb": settings.voice_max_audio_mb,
+        "max_tts_chars": settings.voice_max_tts_chars,
+    }
+
+
+@router.post("/voice/asr")
+async def voice_asr(
+    file: UploadFile = File(...),
+    _current_user: dict = Depends(get_current_user),
+):
+    """上传一段录音，返回识别文本。"""
+    settings = get_settings()
+    filename = file.filename or "speech.webm"
+    content_type = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if content_type not in _ALLOWED_AUDIO_TYPES:
+        raise HTTPException(status_code=415, detail=f"不支持的音频格式：{content_type}")
+
+    max_bytes = settings.voice_max_audio_mb * 1024 * 1024
+    content = await file.read(max_bytes + 1)
+    await file.close()
+
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"录音不能超过 {settings.voice_max_audio_mb} MB")
+    if len(content) < 512:
+        raise HTTPException(status_code=400, detail="录音太短，请重新录制")
+
+    try:
+        text = await transcribe_audio(
+            filename=filename,
+            content=content,
+            content_type=content_type,
+        )
+    except VoiceNotConfigured:
+        raise HTTPException(status_code=503, detail="云端语音识别未配置")
+    except VoiceProviderError:
+        raise HTTPException(status_code=502, detail="语音识别服务暂时不可用，请重试")
+
+    return {"text": text}
+
+
+@router.post("/voice/tts")
+async def voice_tts(
+    req: VoiceTtsRequest,
+    _current_user: dict = Depends(get_current_user),
+):
+    """把一段文本合成 mp3，直接返回音频字节。"""
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="朗读文本不能为空")
+
+    settings = get_settings()
+    if len(text) > settings.voice_max_tts_chars:
+        raise HTTPException(
+            status_code=413,
+            detail=f"朗读文本不能超过 {settings.voice_max_tts_chars} 字",
+        )
+
+    try:
+        audio = await synthesize_speech(text)
+    except VoiceNotConfigured:
+        raise HTTPException(status_code=503, detail="云端语音合成未配置")
+    except VoiceProviderError:
+        raise HTTPException(status_code=502, detail="语音合成服务暂时不可用，请重试")
+
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
 
 def _get_last_ai_message(messages: list) -> str:
     """提取消息列表中最后一条答辩专家（AI）消息的文本。"""

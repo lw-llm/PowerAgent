@@ -48,6 +48,17 @@ export interface ChatStreamCallbacks {
   onError: (err: Error) => void
 }
 
+export interface VoiceStatus {
+  asr: boolean
+  tts: boolean
+  max_audio_mb: number
+  max_tts_chars: number
+}
+
+export interface VoiceAsrResponse {
+  text: string
+}
+
 export interface DimensionEval {
   dimension: string
   score: number
@@ -163,6 +174,24 @@ export const defenseApi = {
         if (!doneCalled) callbacks.onError(err)
       })
   },
+
+  voiceStatus: () =>
+    client.get<VoiceStatus>('/defense/voice/status'),
+
+  voiceAsr: (blob: Blob) => {
+    const form = new FormData()
+    const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm'
+    form.append('file', blob, `speech.${ext}`)
+    return client.post<VoiceAsrResponse>('/defense/voice/asr', form, {
+      timeout: 60_000,
+    })
+  },
+
+  voiceTts: (text: string) =>
+    client.post<Blob>('/defense/voice/tts', { text }, {
+      responseType: 'blob',
+      timeout: 60_000,
+    }),
 
   getReport: (sessionId: string) =>
     client.get<DefenseReport>(`/defense/sessions/${sessionId}/report`),

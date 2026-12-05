@@ -33,6 +33,30 @@
 
 （`delivery_prep`：先校审设计文件，再据此答辩）。
 
+### 语音输入 / 朗读（答辩页）
+
+答辩聊天页支持“点击麦克风说话 → 自动转文字并发送 → 回复自动朗读”，原有 SSE 文本链路不变。
+
+- **零配置**：未配置云端语音时，自动使用浏览器 Web Speech API（Chrome / Edge）。语音识别依赖浏览器实现，国内网络下可能不稳定；TTS 使用系统语音。
+- **云端模式**：在 `.env.local` 配置任意兼容 OpenAI `/audio/transcriptions` 与 `/audio/speech` 的服务：
+
+```env
+VOICE_ASR_BASE_URL=https://api.openai.com/v1
+VOICE_ASR_API_KEY=
+VOICE_ASR_MODEL=whisper-1
+VOICE_ASR_LANGUAGE=zh
+VOICE_TTS_BASE_URL=https://api.openai.com/v1
+VOICE_TTS_API_KEY=
+VOICE_TTS_MODEL=tts-1
+VOICE_TTS_VOICE=alloy
+VOICE_TIMEOUT_SECONDS=60
+VOICE_MAX_AUDIO_MB=10
+VOICE_MAX_TTS_CHARS=2000
+```
+
+- 后端接口：`GET /api/v1/defense/voice/status`、`POST /api/v1/defense/voice/asr`（multipart）、`POST /api/v1/defense/voice/tts`（返回 mp3）。
+- 云端 ASR/TTS 未配置时，`/voice/status` 返回 `asr: false` / `tts: false`，前端自动降级；云端调用失败不会阻断文本对话。
+
 
 
 ***
