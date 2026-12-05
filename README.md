@@ -35,10 +35,10 @@
 
 ### 语音输入 / 朗读（答辩页）
 
-答辩聊天页支持“点击麦克风说话 → 自动转文字并发送 → 回复自动朗读”，原有 SSE 文本链路不变。
+答辩聊天页支持“点麦克风开始录音 → 再点一次结束 → 自动转文字并发送 → 回复自动朗读”，原有 SSE 文本链路不变。
 
 - **零配置**：未配置云端语音时，自动使用浏览器 Web Speech API（Chrome / Edge）。语音识别依赖浏览器实现，国内网络下可能不稳定；TTS 使用系统语音。
-- **云端模式**：在 `.env.local` 配置任意兼容 OpenAI `/audio/transcriptions` 与 `/audio/speech` 的服务：
+- **云端模式**：ASR 与 TTS 可以分开配置，任一未配置时该能力单独降级到浏览器。服务需兼容 OpenAI `/audio/transcriptions` 或 `/audio/speech`：
 
 ```env
 VOICE_ASR_BASE_URL=https://api.openai.com/v1
@@ -55,7 +55,7 @@ VOICE_MAX_TTS_CHARS=2000
 ```
 
 - 后端接口：`GET /api/v1/defense/voice/status`、`POST /api/v1/defense/voice/asr`（multipart）、`POST /api/v1/defense/voice/tts`（返回 mp3）。
-- 云端 ASR/TTS 未配置时，`/voice/status` 返回 `asr: false` / `tts: false`，前端自动降级；云端调用失败不会阻断文本对话。
+- 云端 ASR/TTS 任一未配置时，`/voice/status` 对应字段返回 `false`，前端单独降级；语音调用失败不会阻断文本对话。
 
 
 
@@ -65,13 +65,15 @@ VOICE_MAX_TTS_CHARS=2000
 
 
 
-* **后端**：FastAPI + LangGraph（StateGraph / interrupt / MemorySaver）+ SQLAlchemy Async + PostgreSQL
+* **后端**：FastAPI + LangGraph（StateGraph / interrupt / Checkpointer：`AsyncPostgresSaver` 优先，`MemorySaver` 兜底）+ SQLAlchemy Async + PostgreSQL
 
 * **检索**：Milvus（BGE-M3 稠密 + 稀疏双向量，WeightedRanker）+ BGE-Reranker + jieba/BM25 兜底
 
 * **分类**：BERT 二分类（general /specialized），阈值 0.85，宁可多走一次 RAG 不漏答规范问题
 
-* **前端**：Vue 3 + Vite + Element Plus + Pinia，SSE 流式渲染
+* **前端**：Vue 3 + Vite + Element Plus + Pinia，SSE 流式渲染；答辩页支持语音输入 / 自动朗读
+
+* **语音**：OpenAI 兼容 ASR/TTS（可分开配置）+ 浏览器 Web Speech API 兜底
 
 * **工程底座**：LLM 工厂、重试与降级（`MAX_RETRIES` / 退避 / 超时分级）、结构化日志、统一异常体系
 
@@ -88,9 +90,10 @@ backend/
   api/v1/        auth / qa / review / calc / defense / unified_chat（六个路由）
   agents/        qa / review / calc / defense（各含 graph / nodes / prompts / state）
   core/          orchestrator（意图路由 + Pipeline）、knowledge_base（Milvus 客户端）、
-                 reranker、memory、retry、llm_factory、query_classifier、logger、exceptions
+                 reranker、memory、retry、llm_factory、query_classifier、voice、logger、exceptions
   mcp/           MCP server（知识库、Web 搜索）
-frontend/src/    views（qa / review / calc / defense / reviewer / 统一入口）、components、api
+frontend/src/    views（qa / review / calc / defense / reviewer / 统一入口）、
+                 components、composables（含 useDefenseVoice）、api
 scripts/         init_db.sql、init_milvus.py、build_knowledge_base.py、
                  seed_data.py、seed_standard_calc.py、gen_training_data.py
 samples/         计算书示例_35kV变电站电气一次.docx（计算书校验演示输入，按章节可解析出 5 章）
@@ -107,8 +110,8 @@ samples/         计算书示例_35kV变电站电气一次.docx（计算书校�
 
 
 ```
-# 0) 环境文件：数据库账号 / JWT / LLM Key
-copy .env.local .env
+# 0) 环境文件：复制模板后填入数据库账号 / JWT / LLM Key
+copy .env.example .env.local   # 首次；已有 .env.local 则跳过，别覆盖真实配置
 
 # 1) 基础设施（PostgreSQL 5433 / Milvus 19531 / Attu 30000）
 #    容器名与卷统一挂在 poweragent 项目下，避免和旧 EduAgent 数据卷串味
@@ -284,9 +287,10 @@ confirm 会返回 409，需重新上传。）
 
   不让分母缩小、得分率虚高。
 
-* LangGraph 用的是 `MemorySaver`（进程内），服务重启后旧提交的 checkpoint 会失效，
-
-  再签审返回 409「签审状态已丢失」；上生产需换 PostgreSQL/Redis checkpointer。
+* LangGraph 检查点：`qa` / `calc` / `review` 默认优先用 `AsyncPostgresSaver`（Postgres 可用时，服务重启后旧提交的 checkpoint 仍在）；
+  `defense` 图当前固定用 `MemorySaver`，服务重启后多轮答辩历史会丢，生产建议改成 `get_checkpointer("defense")` + 懒建图。
+  其他图在环境不满足（没装 psycopg / 连不上库 / Windows 事件循环不对）时也会退回 `MemorySaver`；
+  签审状态丢失时，再签审返回 409「签审状态已丢失」。
 
 **已知待办**：`backend/core/data/training_data.jsonl` 已换成电力域语料，但
 
