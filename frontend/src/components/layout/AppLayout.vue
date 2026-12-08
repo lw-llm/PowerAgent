@@ -14,44 +14,46 @@
 
     <el-container class="content-shell" direction="vertical">
       <el-header class="app-header">
-        <div class="header-left">
-          <button
-            class="menu-toggle"
-            type="button"
-            aria-label="打开导航"
-            @click="sidebarOpen = !sidebarOpen"
-          >
-            <span class="menu-bars" aria-hidden="true">
-              <i /><i /><i />
-            </span>
-          </button>
-          <div class="header-context">
-            <div class="header-eyebrow">POWERAGENT / WORKSPACE</div>
-            <div class="header-title">{{ pageTitle }}</div>
-          </div>
-        </div>
-
-        <div class="header-right">
-          <span class="header-meta">
-            <span class="pa-status-dot" />
-            4 Agents · HITL 签审
-          </span>
-          <span class="header-divider" />
-          <el-dropdown @command="handleCommand">
-            <button class="user-chip" type="button">
-              <span class="user-avatar">{{ userInitial }}</span>
-              <span class="user-meta">
-                <b>{{ displayName }}</b>
-                <small>{{ roleLabel }}</small>
+        <div class="header-inner" :class="{ 'header-inner--wide': headerWide }">
+          <div class="header-left">
+            <button
+              class="menu-toggle"
+              type="button"
+              aria-label="打开导航"
+              @click="sidebarOpen = !sidebarOpen"
+            >
+              <span class="menu-bars" aria-hidden="true">
+                <i /><i /><i />
               </span>
-              <el-icon class="user-caret"><ArrowDown /></el-icon>
             </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+            <div class="header-context">
+              <div class="header-eyebrow">POWERAGENT / WORKSPACE</div>
+              <div class="header-title">{{ pageTitle }}</div>
+            </div>
+          </div>
+
+          <div class="header-right">
+            <span class="header-meta">
+              <span class="pa-status-dot" />
+              4 Agents · HITL 签审
+            </span>
+            <span class="header-divider" />
+            <el-dropdown @command="handleCommand">
+              <button class="user-chip" type="button">
+                <span class="user-avatar">{{ userInitial }}</span>
+                <span class="user-meta">
+                  <b>{{ displayName }}</b>
+                  <small>{{ roleLabel }}</small>
+                </span>
+                <el-icon class="user-caret"><ArrowDown /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </div>
       </el-header>
 
@@ -86,6 +88,7 @@ const router = useRouter()
 const sidebarOpen = ref(false)
 
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '工作台')
+const headerWide = computed(() => route.meta.wide === true)
 const displayName = computed(() => auth.user?.username ?? '当前用户')
 const userInitial = computed(() => (displayName.value.trim().slice(0, 1) || 'P').toUpperCase())
 const roleLabel = computed(() => {
@@ -161,12 +164,25 @@ function handleCommand(cmd: string) {
   z-index: 30;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   height: 76px;
   padding: 0 32px;
   background: rgba(244, 240, 231, 0.86);
   border-bottom: 1px solid rgba(227, 218, 201, 0.86);
   backdrop-filter: blur(16px);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 1180px;
+  height: 100%;
+  margin: 0 auto;
+}
+
+.header-inner--wide {
+  max-width: 1320px;
 }
 
 .header-left {
@@ -258,8 +274,10 @@ function handleCommand(cmd: string) {
   align-items: center;
   gap: 9px;
   padding: 5px 8px 5px 5px;
+  font: inherit;
   color: var(--pa-text);
   cursor: pointer;
+  appearance: none;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -358,7 +376,7 @@ function handleCommand(cmd: string) {
 
   .app-header {
     height: 68px;
-    padding: 0 18px;
+    padding: 0 16px;
   }
 
   .header-meta,

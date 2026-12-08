@@ -23,21 +23,21 @@ const router = createRouter({
           path: 'dashboard',
           name: 'dashboard',
           component: () => import('@/views/DashboardView.vue'),
-          meta: { title: '工作台' },
+          meta: { title: '工作台', wide: true },
         },
         // AI 助手（统一入口）
         {
           path: 'chat',
           name: 'chat',
           component: () => import('@/views/UnifiedChatView.vue'),
-          meta: { title: 'AI 助手' },
+          meta: { title: 'AI 助手', wide: true },
         },
         // QA 问答
         {
           path: 'qa',
           name: 'qa',
           component: () => import('@/views/qa/QAChatView.vue'),
-          meta: { title: '规范智能问答' },
+          meta: { title: '规范智能问答', wide: true },
         },
         // 计算书校验
         {
