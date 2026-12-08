@@ -35,7 +35,7 @@
 
 ### 语音输入 / 朗读（答辩页）
 
-答辩聊天页支持“点麦克风开始录音 → 再点一次结束 → 自动转文字并发送 → 回复自动朗读”，原有 SSE 文本链路不变。
+答辩聊天页支持“点击麦克风说话 → 自动转文字并发送 → 回复自动朗读”，原有 SSE 文本链路不变。
 
 - **零配置**：未配置云端语音时，自动使用浏览器 Web Speech API（Chrome / Edge）。语音识别依赖浏览器实现，国内网络下可能不稳定；TTS 使用系统语音。
 - **云端模式**：ASR 与 TTS 可以分开配置，任一未配置时该能力单独降级到浏览器。服务需兼容 OpenAI `/audio/transcriptions` 或 `/audio/speech`：
@@ -111,7 +111,7 @@ samples/         计算书示例_35kV变电站电气一次.docx（计算书校�
 
 ```
 # 0) 环境文件：复制模板后填入数据库账号 / JWT / LLM Key
-copy .env.example .env.local   # 首次；已有 .env.local 则跳过，别覆盖真实配置
+copy .env.example .env.local
 
 # 1) 基础设施（PostgreSQL 5433 / Milvus 19531 / Attu 30000）
 #    容器名与卷统一挂在 poweragent 项目下，避免和旧 EduAgent 数据卷串味
@@ -287,10 +287,9 @@ confirm 会返回 409，需重新上传。）
 
   不让分母缩小、得分率虚高。
 
-* LangGraph 检查点：`qa` / `calc` / `review` 默认优先用 `AsyncPostgresSaver`（Postgres 可用时，服务重启后旧提交的 checkpoint 仍在）；
-  `defense` 图当前固定用 `MemorySaver`，服务重启后多轮答辩历史会丢，生产建议改成 `get_checkpointer("defense")` + 懒建图。
-  其他图在环境不满足（没装 psycopg / 连不上库 / Windows 事件循环不对）时也会退回 `MemorySaver`；
-  签审状态丢失时，再签审返回 409「签审状态已丢失」。
+* LangGraph 检查点默认优先用 `AsyncPostgresSaver`（Postgres 可用时，服务重启后旧提交的 checkpoint 仍在）；
+  若环境不满足（没装 psycopg / 连不上库 / Windows 事件循环不对），启动时退回 `MemorySaver`，
+  此时重启后签审状态会丢失，再签审返回 409「签审状态已丢失」。
 
 **已知待办**：`backend/core/data/training_data.jsonl` 已换成电力域语料，但
 

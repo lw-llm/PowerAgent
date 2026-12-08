@@ -114,6 +114,8 @@ class ReviewState(TypedDict):
     # ── 解析中间结果 ──
     raw_text:       str        # extract_text 产出：PDF / Word 全文
     page_count:     int        # PDF 页数；Word 无固定分页，固定为 0
+    review_digest:  str        # build_review_digest 产出：全文分块事实摘要 + 文档画像
+    doc_stats:      Optional[dict]   # 页数/字数/章节数/表格行/标准数等客观统计
 
     # ── 结构化提取结果 ──
     structured:     Optional[dict]   # DesignDocStructured.model_dump()
@@ -134,3 +136,4 @@ class ReviewState(TypedDict):
     # ── 降级标记 ──
     fallback_used:     bool
     structured_output: Optional[dict]
+    pipeline_error:    Optional[str]   # 模型服务不可用等致命错误；有值时不进入 HITL 签审
