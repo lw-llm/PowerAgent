@@ -1,9 +1,33 @@
 <template>
-  <div class="exam-review">
-    <el-card>
+  <div class="exam-review pa-page">
+    <PageHeader
+      eyebrow="REVIEW / CALC"
+      title="逐题复核，再签字"
+      description="逐题复核 AI 预评分，改分与批注后确认发布，保留可审计的签审链路。"
+    >
+      <span class="pa-pill">待确认 {{ list.length }}</span>
+      <span class="pa-pill">HITL 签审</span>
+    </PageHeader>
+
+    <div class="review-metrics">
+      <div class="metric">
+        <span>待确认提交</span>
+        <b class="pa-mono">{{ list.length }}</b>
+      </div>
+      <div class="metric">
+        <span>待确认题数</span>
+        <b class="pa-mono">{{ pendingQuestionCount }}</b>
+      </div>
+      <div class="metric metric--dark">
+        <span>签审原则</span>
+        <b>逐题确认 · 留痕发布</b>
+      </div>
+    </div>
+
+    <el-card class="list-card">
       <template #header>
         <span>待确认校验列表</span>
-        <el-button style="float: right" :icon="Refresh" circle size="small" @click="fetchList" />
+        <el-button :icon="Refresh" circle size="small" aria-label="刷新待确认列表" @click="fetchList" />
       </template>
 
       <el-table :data="list" v-loading="loading" size="default">
@@ -178,9 +202,13 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import { calcApi, type PendingReviewItem, type ReviewDetail } from '@/api/calc'
+import PageHeader from '@/components/layout/PageHeader.vue'
 
 const loading = ref(false)
 const list = ref<PendingReviewItem[]>([])
+const pendingQuestionCount = computed(() =>
+  list.value.reduce((sum, row) => sum + (row.pre_review?.needs_review_count || 0), 0),
+)
 const drawerVisible = ref(false)
 const currentReview = ref<ReviewDetail | null>(null)
 const confirming = ref(false)
@@ -302,7 +330,67 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
-.exam-review { max-width: 1100px; }
+.exam-review { max-width: 1180px; }
+
+.review-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 15px 17px;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow);
+}
+
+.metric span {
+  color: var(--pa-muted);
+  font-size: 10px;
+}
+
+.metric b {
+  color: var(--pa-ink);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.metric--dark {
+  background: #0b1220;
+  border-color: #273449;
+}
+
+.metric--dark span {
+  color: #98a2b3;
+}
+
+.metric--dark b {
+  color: #fbbf24;
+  font-size: 14px;
+}
+
+.list-card :deep(.el-card__header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (max-width: 760px) {
+  .review-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .metric--dark {
+    grid-column: 1 / -1;
+  }
+}
 
 .q-title-row {
   display: flex;
@@ -329,24 +417,26 @@ onMounted(fetchList)
 .q-col { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 
 .q-label {
-  font-size: 12px;
-  color: #909399;
-  font-weight: 600;
+  font-size: 10px;
+  color: var(--pa-muted);
+  font-weight: 650;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.06em;
 }
 
 .q-content {
-  background: #f5f7fa;
-  border-radius: 4px;
+  background: #fbf8f1;
+  border: 1px solid var(--pa-line);
+  border-radius: 7px;
   padding: 6px 10px;
   white-space: pre-wrap;
   word-break: break-all;
 }
 
 .q-answer {
-  background: #f5f7fa;
-  border-radius: 4px;
+  background: #fbf8f1;
+  border: 1px solid var(--pa-line);
+  border-radius: 7px;
   padding: 6px 10px;
   white-space: pre-wrap;
   word-break: break-all;

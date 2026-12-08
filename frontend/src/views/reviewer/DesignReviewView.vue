@@ -1,12 +1,44 @@
 <template>
-  <div class="design-review">
-    <el-card>
+  <div class="design-review pa-page">
+    <PageHeader
+      eyebrow="REVIEW / DESIGN"
+      title="六维预审，人工定稿"
+      description="核对 AI 校审结论、调整六维评分并填写意见，确认后发布终评与正式报告。"
+    >
+      <span class="pa-pill">待复核 {{ list.length }}</span>
+      <span class="pa-pill">六维评分</span>
+    </PageHeader>
+
+    <div class="review-metrics">
+      <div class="metric">
+        <span>待复核文件</span>
+        <b class="pa-mono">{{ list.length }}</b>
+      </div>
+      <div class="metric">
+        <span>问题条目</span>
+        <b class="pa-mono">{{ issueTotal }}</b>
+      </div>
+      <div class="metric metric--danger">
+        <span>高优先级问题</span>
+        <b class="pa-mono">{{ highIssueTotal }}</b>
+      </div>
+      <div class="metric metric--dark">
+        <span>复核动作</span>
+        <b>改分 · 批注 · 发布</b>
+      </div>
+    </div>
+
+    <el-card class="list-card">
       <template #header>
         <span>设计文件 · 待复核</span>
-        <el-button style="float: right" :icon="Refresh" circle size="small" @click="fetchList" />
+        <el-button :icon="Refresh" circle size="small" aria-label="刷新待复核列表" @click="fetchList" />
       </template>
 
-      <el-empty v-if="!loading && !list.length" description="暂无待确认的校审报告" />
+      <EmptyState
+        v-if="!loading && !list.length"
+        title="暂无待确认的校审报告"
+        description="设计人提交设计文件后，待复核报告会出现在这里。"
+      />
       <el-table v-else :data="list" v-loading="loading" size="default">
         <el-table-column prop="designer_name" label="设计人" width="120" />
         <el-table-column prop="review_id" label="校审编号" width="240" show-overflow-tooltip />
@@ -40,7 +72,7 @@
           </el-descriptions-item>
           <el-descriptions-item label="问题数">{{ detail.issues?.length || 0 }}</el-descriptions-item>
           <el-descriptions-item label="改后加权">
-            <b style="color: #1677ff">{{ weightedAfter.toFixed(1) }}</b> / 100
+            <b class="weighted-after">{{ weightedAfter.toFixed(1) }}</b> / 100
           </el-descriptions-item>
         </el-descriptions>
 
@@ -123,9 +155,15 @@ import {
   type PendingDesignReview,
   type ReviewDetail,
 } from '@/api/review'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import EmptyState from '@/components/layout/EmptyState.vue'
 
 const loading = ref(false)
 const list = ref<PendingDesignReview[]>([])
+const issueTotal = computed(() => list.value.reduce((sum, row) => sum + (row.issue_count || 0), 0))
+const highIssueTotal = computed(() =>
+  list.value.reduce((sum, row) => sum + (row.high_issue_count || 0), 0),
+)
 const drawerVisible = ref(false)
 const detail = ref<ReviewDetail | null>(null)
 const dims = ref<Array<{ key: string; dimension: string; weight: number; ai_score: number; score: number; comment: string }>>([])
@@ -204,8 +242,77 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
+.design-review { max-width: 1180px; }
+
+.review-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.4fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 15px 17px;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow);
+}
+
+.metric span {
+  color: var(--pa-muted);
+  font-size: 10px;
+}
+
+.metric b {
+  color: var(--pa-ink);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.metric--danger b {
+  color: var(--pa-danger);
+}
+
+.metric--dark {
+  background: #0b1220;
+  border-color: #273449;
+}
+
+.metric--dark span {
+  color: #98a2b3;
+}
+
+.metric--dark b {
+  color: #fbbf24;
+  font-size: 14px;
+}
+
+.list-card :deep(.el-card__header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .drawer-body { padding: 0 4px; }
-.conclusion { font-size: 14px; color: #303133; font-weight: 500; }
-.sub { font-size: 13px; color: #8c8c8c; margin-top: 6px; }
+.conclusion { font-size: 14px; color: var(--pa-ink); font-weight: 600; }
+.sub { font-size: 11px; color: var(--pa-muted); margin-top: 6px; }
+.weighted-after { color: var(--pa-primary-strong); }
 .actions { margin-top: 16px; text-align: right; }
+
+@media (max-width: 860px) {
+  .review-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .review-metrics {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

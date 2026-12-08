@@ -1,15 +1,51 @@
 <template>
   <el-container class="app-layout">
-    <el-aside width="200px" class="sidebar-aside">
-      <Sidebar />
+    <el-aside width="252px" class="sidebar-aside" :class="{ 'is-open': sidebarOpen }">
+      <Sidebar @navigate="closeSidebar" />
     </el-aside>
-    <el-container direction="vertical">
+
+    <button
+      v-if="sidebarOpen"
+      class="sidebar-scrim"
+      type="button"
+      aria-label="关闭导航"
+      @click="closeSidebar"
+    />
+
+    <el-container class="content-shell" direction="vertical">
       <el-header class="app-header">
-        <span class="header-title">PowerAgent</span>
+        <div class="header-left">
+          <button
+            class="menu-toggle"
+            type="button"
+            aria-label="打开导航"
+            @click="sidebarOpen = !sidebarOpen"
+          >
+            <span class="menu-bars" aria-hidden="true">
+              <i /><i /><i />
+            </span>
+          </button>
+          <div class="header-context">
+            <div class="header-eyebrow">POWERAGENT / WORKSPACE</div>
+            <div class="header-title">{{ pageTitle }}</div>
+          </div>
+        </div>
+
         <div class="header-right">
-          <span class="username">{{ auth.user?.username ?? auth.user?.userId }}</span>
+          <span class="header-meta">
+            <span class="pa-status-dot" />
+            4 Agents · HITL 签审
+          </span>
+          <span class="header-divider" />
           <el-dropdown @command="handleCommand">
-            <el-button text :icon="ArrowDown" />
+            <button class="user-chip" type="button">
+              <span class="user-avatar">{{ userInitial }}</span>
+              <span class="user-meta">
+                <b>{{ displayName }}</b>
+                <small>{{ roleLabel }}</small>
+              </span>
+              <el-icon class="user-caret"><ArrowDown /></el-icon>
+            </button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="logout">退出登录</el-dropdown-item>
@@ -18,8 +54,10 @@
           </el-dropdown>
         </div>
       </el-header>
+
       <!-- 路由懒加载进度条：点击菜单项后立即可见，消除"没反应"假象 -->
       <div class="nav-progress-bar" :class="{ active: navigating }" />
+
       <el-main class="app-main">
         <!-- keep-alive 仅保留 QAChatView 状态，导航离开时冻结而非销毁，
              保证会话列表和消息记录在切换 Agent 后完整保留。
@@ -35,19 +73,47 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onErrorCaptured } from 'vue'
+import { computed, onErrorCaptured, ref, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import Sidebar from './Sidebar.vue'
 
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
+
+const sidebarOpen = ref(false)
+
+const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '工作台')
+const displayName = computed(() => auth.user?.username ?? '当前用户')
+const userInitial = computed(() => (displayName.value.trim().slice(0, 1) || 'P').toUpperCase())
+const roleLabel = computed(() => {
+  const role = auth.user?.role
+  if (role === 'reviewer') return '校审人'
+  if (role === 'admin') return '管理员'
+  return '设计人员'
+})
+
+watch(
+  () => route.fullPath,
+  () => {
+    sidebarOpen.value = false
+  },
+)
+
+function closeSidebar() {
+  sidebarOpen.value = false
+}
 
 // 路由切换期间（含懒加载 JS chunk 下载）显示顶部进度条
 const navigating = ref(false)
-router.beforeEach(() => { navigating.value = true })
-router.afterEach(() => { navigating.value = false })
+router.beforeEach(() => {
+  navigating.value = true
+})
+router.afterEach(() => {
+  navigating.value = false
+})
 
 // 错误边界：捕获 RouterView 及所有子组件的渲染崩溃。
 // 当 RouterView 的 componentUpdateFn 因 DOM 状态异常（el = null）抛出时，
@@ -74,60 +140,244 @@ function handleCommand(cmd: string) {
 
 <style scoped>
 .app-layout {
-  height: 100vh;
+  min-height: 100vh;
+  background: transparent;
 }
+
 .sidebar-aside {
-  background: #001529;
+  width: 252px;
+  flex-shrink: 0;
   overflow: hidden;
+  background: #0b1220;
 }
+
+.content-shell {
+  min-width: 0;
+}
+
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border-bottom: 1px solid #f0f0f0;
-  padding: 0 24px;
-  height: 56px;
+  height: 76px;
+  padding: 0 32px;
+  background: rgba(244, 240, 231, 0.86);
+  border-bottom: 1px solid rgba(227, 218, 201, 0.86);
+  backdrop-filter: blur(16px);
 }
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  color: var(--pa-ink);
+  cursor: pointer;
+  background: rgba(255, 253, 248, 0.72);
+  border: 1px solid var(--pa-line);
+  border-radius: 10px;
+}
+
+.menu-toggle:hover {
+  border-color: var(--pa-line-strong);
+}
+
+.menu-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 15px;
+}
+
+.menu-bars i {
+  display: block;
+  width: 100%;
+  height: 1.5px;
+  background: var(--pa-ink);
+  border-radius: 2px;
+}
+
+.header-context {
+  min-width: 0;
+}
+
+.header-eyebrow {
+  margin-bottom: 2px;
+  color: var(--pa-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+  line-height: 1.3;
+}
+
 .header-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1677ff;
+  overflow: hidden;
+  color: var(--pa-ink);
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
 .header-right {
   display: flex;
   align-items: center;
+  gap: 18px;
+}
+
+.header-meta {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
+  color: #667085;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
-.username {
-  font-size: 14px;
-  color: #595959;
+
+.header-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--pa-line);
 }
-/* 路由进度条：高度 3px，懒加载期间动态扫描动画 */
-.nav-progress-bar {
-  height: 3px;
+
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px 5px 5px;
+  color: var(--pa-text);
+  cursor: pointer;
   background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.user-chip:hover {
+  background: rgba(255, 253, 248, 0.7);
+  border-color: var(--pa-line);
+}
+
+.user-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: #fffdf8;
+  font-size: 13px;
+  font-weight: 750;
+  background: linear-gradient(145deg, #344054, #101828);
+  border: 1px solid #475467;
+  border-radius: 50%;
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.user-meta b {
+  max-width: 110px;
   overflow: hidden;
-  flex-shrink: 0;
+  color: var(--pa-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.nav-progress-bar.active {
-  background: #e8f0fe;
+
+.user-meta small {
+  color: var(--pa-muted);
+  font-size: 10px;
 }
-.nav-progress-bar.active::after {
-  content: '';
-  display: block;
-  height: 100%;
-  width: 40%;
-  background: #1677ff;
-  animation: nav-scan 0.9s ease-in-out infinite;
+
+.user-caret {
+  color: var(--pa-muted);
+  font-size: 12px;
 }
-@keyframes nav-scan {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(350%); }
-}
+
 .app-main {
-  background: #f5f7fa;
+  padding: 28px 32px 36px;
   overflow-y: auto;
-  padding: 24px;
+  background: transparent;
+}
+
+.sidebar-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  padding: 0;
+  cursor: pointer;
+  background: rgba(16, 24, 40, 0.48);
+  border: 0;
+  backdrop-filter: blur(3px);
+}
+
+@media (min-width: 981px) {
+  .sidebar-scrim {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .sidebar-aside {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 80;
+    box-shadow: 24px 0 70px -30px rgba(0, 0, 0, 0.65);
+    transform: translateX(-100%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .sidebar-aside.is-open {
+    transform: translateX(0);
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .app-header {
+    height: 68px;
+    padding: 0 18px;
+  }
+
+  .header-meta,
+  .header-divider {
+    display: none;
+  }
+
+  .app-main {
+    padding: 20px 16px 28px;
+  }
+}
+
+@media (max-width: 560px) {
+  .user-meta {
+    display: none;
+  }
+
+  .header-right {
+    gap: 4px;
+  }
 }
 </style>

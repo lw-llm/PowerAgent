@@ -1,24 +1,38 @@
 <template>
-  <div class="chat-page">
+  <div class="chat-page pa-page pa-page--wide">
     <div class="chat-panel">
       <!-- 顶部说明 -->
-      <div class="chat-header-hint">
-        <el-icon><MagicStick /></el-icon>
-        AI 助手会自动识别您的需求，路由到最合适的 Agent 为您服务
+      <div class="chat-topbar">
+        <div class="chat-title">
+          <span class="chat-title__mark">
+            <el-icon><MagicStick /></el-icon>
+          </span>
+          <div>
+            <b>AI 助手</b>
+            <small>统一入口 · 自动路由到专业 Agent</small>
+          </div>
+        </div>
+        <span class="chat-topbar__meta">INTENT ROUTER</span>
       </div>
 
       <!-- 消息区 -->
       <div class="chat-messages" ref="messagesEl">
-        <div v-if="messages.length === 0 && !isStreaming" class="empty-hint">
-          <p>✨ 您好！我是 PowerAgent AI 助手</p>
-          <p>请直接告诉我您的需求，例如：</p>
+        <div v-if="messages.length === 0 && !isStreaming" class="empty-state">
+          <BrandMark :size="48" />
+          <div class="pa-eyebrow">ONE PROMPT, RIGHT AGENT</div>
+          <h2>把需求说出来，<br />剩下的交给路由。</h2>
+          <p>描述你要查规范、校计算书、审设计文件或练答辩，AI 会自动判断并转给合适的 Agent。</p>
           <div class="example-queries">
-            <el-tag
+            <button
               v-for="q in exampleQueries"
               :key="q"
-              class="example-tag"
+              class="example-query"
+              type="button"
               @click="sendExample(q)"
-            >{{ q }}</el-tag>
+            >
+              <span>{{ q }}</span>
+              <span class="example-arrow">→</span>
+            </button>
           </div>
         </div>
 
@@ -86,28 +100,34 @@
 
       <!-- 输入区 -->
       <div class="chat-input-area">
-        <el-input
-          ref="inputRef"
-          v-model="inputText"
-          type="textarea"
-          :rows="3"
-          placeholder="直接描述您的需求，Enter 发送，Shift+Enter 换行"
-          resize="none"
-          :disabled="isStreaming"
-          @keydown="handleKeydown"
-        />
-        <div class="input-actions">
-          <el-tag v-if="lastAnswerMode" size="small" :type="answerModeTagType">
-            {{ answerModeLabel }}
-          </el-tag>
-          <el-button
-            type="primary"
-            :loading="isStreaming"
-            :disabled="!inputText.trim() || isStreaming"
-            @click="sendMessage"
-          >
-            发送
-          </el-button>
+        <div class="composer">
+          <el-input
+            ref="inputRef"
+            v-model="inputText"
+            type="textarea"
+            :rows="3"
+            placeholder="直接描述你的需求，例如：帮我校审这份 110kV 变电站设计文件…"
+            resize="none"
+            :disabled="isStreaming"
+            @keydown="handleKeydown"
+          />
+          <div class="input-actions">
+            <div class="input-tools">
+              <span class="input-hint">Enter 发送 · Shift+Enter 换行</span>
+              <el-tag v-if="lastAnswerMode" size="small" :type="answerModeTagType">
+                {{ answerModeLabel }}
+              </el-tag>
+            </div>
+            <el-button
+              type="primary"
+              :loading="isStreaming"
+              :disabled="!inputText.trim() || isStreaming"
+              @click="sendMessage"
+            >
+              发送
+              <span class="send-arrow">→</span>
+            </el-button>
+          </div>
         </div>
       </div>
     </div>
@@ -123,6 +143,7 @@ import ChatBubble from '@/components/chat/ChatBubble.vue'
 import MarkdownRenderer from '@/components/chat/MarkdownRenderer.vue'
 import RoutingDecisionCard from '@/components/chat/RoutingDecisionCard.vue'
 import PipelinePlanCard from '@/components/chat/PipelinePlanCard.vue'
+import BrandMark from '@/components/layout/BrandMark.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -405,79 +426,269 @@ onMounted(() => {
 <style scoped>
 .chat-page {
   display: flex;
-  height: calc(100vh - 56px - 48px);
+  height: calc(100vh - 142px);
+  min-height: 540px;
 }
+
 .chat-panel {
-  flex: 1;
-  background: #fff;
-  border-radius: 8px;
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
   overflow: hidden;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-radius);
+  box-shadow: var(--pa-shadow);
 }
-.chat-header-hint {
+
+.chat-topbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 20px;
-  font-size: 13px;
-  color: #8c8c8c;
-  border-bottom: 1px solid #f0f0f0;
-  background: #fafafa;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--pa-line);
 }
+
+.chat-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-title__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--pa-primary-strong);
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 9px;
+}
+
+.chat-title__mark .el-icon {
+  font-size: 15px;
+}
+
+.chat-title b {
+  display: block;
+  color: var(--pa-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.chat-title small {
+  display: block;
+  margin-top: 1px;
+  color: var(--pa-muted);
+  font-size: 9px;
+}
+
+.chat-topbar__meta {
+  color: #b6aa94;
+  font-family: var(--pa-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
 .chat-messages {
   flex: 1;
+  padding: 23px 25px;
   overflow-y: auto;
-  padding: 20px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.035), transparent 24%),
+    var(--pa-card);
 }
-.empty-hint {
-  text-align: center;
-  color: #8c8c8c;
-  margin-top: 60px;
-  font-size: 15px;
-  line-height: 2;
-}
-.example-queries {
+
+.empty-state {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
+  flex-direction: column;
+  align-items: center;
+  max-width: 680px;
+  margin: 5vh auto 0;
+  text-align: center;
 }
-.example-tag {
+
+.empty-state h2 {
+  margin: 12px 0 8px;
+  color: var(--pa-ink);
+  font-size: 29px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.22;
+}
+
+.empty-state p {
+  max-width: 500px;
+  margin: 0;
+  color: var(--pa-muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.example-queries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 7px;
+  margin-top: 22px;
+  text-align: left;
+}
+
+.example-query {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 9px 12px;
+  color: var(--pa-text-soft);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
   cursor: pointer;
-  transition: opacity 0.15s;
+  background: #fbf7ee;
+  border: 1px solid var(--pa-line);
+  border-radius: 10px;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
-.example-tag:hover { opacity: 0.75; }
+
+.example-query:hover {
+  color: var(--pa-primary-strong);
+  background: #fdf3e3;
+  border-color: #e7c9a7;
+}
+
+.example-query:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.example-arrow {
+  flex-shrink: 0;
+  color: #b6aa94;
+  font-family: var(--pa-mono);
+  font-size: 13px;
+}
+
 .chat-input-area {
-  border-top: 1px solid #f0f0f0;
-  padding: 12px 16px;
+  padding: 14px 18px 18px;
+  background: #fbf7ee;
+  border-top: 1px solid var(--pa-line);
 }
+
+.composer {
+  padding: 8px 9px 9px;
+  background: #fffdf8;
+  border: 1px solid var(--pa-line);
+  border-radius: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.composer:focus-within {
+  border-color: #d6b58e;
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.07);
+}
+
+.composer :deep(.el-textarea__inner) {
+  padding: 5px 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.composer :deep(.el-textarea__inner:focus) {
+  box-shadow: none;
+}
+
 .input-actions {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
 }
-.thinking, .progress-hint {
+
+.input-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.input-hint {
+  color: #b6aa94;
+  font-size: 9px;
+}
+
+.send-arrow {
+  margin-left: 5px;
+  font-family: var(--pa-mono);
+  font-size: 13px;
+}
+
+.thinking,
+.progress-hint {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 0;
-  font-size: 13px;
-  color: #8c8c8c;
+  color: var(--pa-muted);
+  font-size: 12px;
 }
+
 .dot {
-  width: 7px; height: 7px;
+  width: 6px;
+  height: 6px;
+  background: var(--pa-amber);
   border-radius: 50%;
-  background: #bfbfbf;
   animation: bounce 1.2s infinite ease-in-out;
 }
+
 .dot:nth-child(2) { animation-delay: 0.2s; }
 .dot:nth-child(3) { animation-delay: 0.4s; }
+
 @keyframes bounce {
-  0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
-  40%            { transform: scale(1.1); opacity: 1; }
+  0%, 80%, 100% { opacity: 0.35; transform: scale(0.7); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+
+@media (max-width: 760px) {
+  .chat-page {
+    height: auto;
+    min-height: 0;
+  }
+
+  .chat-panel {
+    min-height: 70vh;
+  }
+
+  .chat-messages {
+    padding: 18px 14px;
+  }
+
+  .chat-input-area {
+    padding: 11px 12px 13px;
+  }
+
+  .input-hint,
+  .chat-topbar__meta {
+    display: none;
+  }
+
+  .empty-state h2 {
+    font-size: 24px;
+  }
+
+  .example-queries {
+    grid-template-columns: 1fr;
+  }
+
+  .example-query:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
 }
 </style>

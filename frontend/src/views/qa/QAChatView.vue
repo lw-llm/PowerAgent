@@ -1,10 +1,15 @@
 <template>
-  <div class="qa-page">
+  <div class="qa-page pa-page pa-page--wide">
     <!-- 左侧：会话列表 -->
-    <div class="session-panel">
+    <aside class="session-panel">
       <div class="session-header">
-        <span>会话列表</span>
-        <el-button :icon="Plus" circle size="small" @click="newSession" />
+        <div>
+          <div class="pa-eyebrow">SESSIONS</div>
+          <span class="session-title">会话</span>
+        </div>
+        <el-button class="new-session" text type="primary" :icon="Plus" @click="newSession">
+          新建
+        </el-button>
       </div>
       <div class="session-list">
         <div
@@ -14,19 +19,49 @@
           :class="{ active: s.id === currentSessionId }"
           @click="switchSession(s.id)"
         >
-          <el-icon><ChatDotRound /></el-icon>
+          <span class="session-icon"><el-icon><ChatDotRound /></el-icon></span>
           <span class="session-name">{{ s.name }}</span>
           <el-icon class="delete-btn" @click.stop="deleteSession(s.id)"><Close /></el-icon>
         </div>
       </div>
-    </div>
+      <div class="session-foot">
+        <span class="pa-status-dot" />
+        <span>RAG · Web Search</span>
+      </div>
+    </aside>
 
     <!-- 右侧：聊天区 -->
-    <div class="chat-panel">
+    <section class="chat-panel">
+      <div class="chat-topbar">
+        <div class="chat-title">
+          <span class="chat-title__mark pa-mono">QA</span>
+          <div>
+            <b>规范智能问答</b>
+            <small>条文 / 版本 / 来源可追溯</small>
+          </div>
+        </div>
+        <el-tag v-if="lastAnswerMode" size="small" :type="answerModeTagType">
+          {{ answerModeLabel }}
+        </el-tag>
+      </div>
+
       <div class="chat-messages" ref="messagesEl">
-        <div v-if="messages.length === 0 && !isStreaming" class="empty-hint">
-          <p>🤖 你好！我是 PowerAgent 智能助手</p>
-          <p>规范条文、参数取值、计算方法，随时问我</p>
+        <div v-if="messages.length === 0 && !isStreaming" class="empty-state">
+          <BrandMark :size="48" />
+          <div class="pa-eyebrow">ASK THE CODE</div>
+          <h2>问规范，也问为什么。</h2>
+          <p>从条文原文、参数取值到计算方法，回答会尽量标注版本与来源。</p>
+          <div class="quick-questions">
+            <button
+              v-for="q in quickQuestions"
+              :key="q"
+              type="button"
+              @click="useQuickQuestion(q)"
+            >
+              <span>{{ q }}</span>
+              <span class="quick-arrow">→</span>
+            </button>
+          </div>
         </div>
 
         <ChatBubble
@@ -54,47 +89,47 @@
       </div>
 
       <div class="chat-input-area">
-        <el-input
-          ref="inputRef"
-          v-model="inputText"
-          type="textarea"
-          :rows="3"
-          placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-          resize="none"
-          :disabled="isStreaming"
-          @keydown="handleKeydown"
-        />
-        <div class="input-actions">
-          <el-tooltip
-            :content="webSearchEnabled ? 'Web Search 已开启：低置信度时先搜索互联网再回答' : 'Web Search 已关闭：低置信度时直接由大模型回答'"
-            placement="top"
-          >
-            <el-switch
-              v-model="webSearchEnabled"
-              :disabled="isStreaming"
-              active-text="🌐"
-              inactive-text=""
-              size="small"
-            />
-          </el-tooltip>
-          <el-tag
-            v-if="lastAnswerMode"
-            size="small"
-            :type="answerModeTagType"
-          >
-            {{ answerModeLabel }}
-          </el-tag>
-          <el-button
-            type="primary"
-            :loading="isStreaming"
-            :disabled="!inputText.trim() || isStreaming"
-            @click="sendMessage"
-          >
-            发送
-          </el-button>
+        <div class="composer">
+          <el-input
+            ref="inputRef"
+            v-model="inputText"
+            type="textarea"
+            :rows="3"
+            placeholder="输入规范、参数或计算问题…"
+            resize="none"
+            :disabled="isStreaming"
+            @keydown="handleKeydown"
+          />
+          <div class="input-actions">
+            <div class="input-tools">
+              <el-tooltip
+                :content="webSearchEnabled ? 'Web Search 已开启：低置信度时先搜索互联网再回答' : 'Web Search 已关闭：低置信度时直接由大模型回答'"
+                placement="top"
+              >
+                <el-switch
+                  v-model="webSearchEnabled"
+                  :disabled="isStreaming"
+                  inline-prompt
+                  active-text="联网"
+                  inactive-text="规范库"
+                  size="small"
+                />
+              </el-tooltip>
+              <span class="input-hint">Enter 发送 · Shift+Enter 换行</span>
+            </div>
+            <el-button
+              type="primary"
+              :loading="isStreaming"
+              :disabled="!inputText.trim() || isStreaming"
+              @click="sendMessage"
+            >
+              发送
+              <span class="send-arrow">→</span>
+            </el-button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
@@ -108,6 +143,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { ElMessage } from 'element-plus'
 import ChatBubble from '@/components/chat/ChatBubble.vue'
 import MarkdownRenderer from '@/components/chat/MarkdownRenderer.vue'
+import BrandMark from '@/components/layout/BrandMark.vue'
 import { useAuthStore } from '@/stores/auth'
 
 interface Message {
@@ -147,6 +183,18 @@ const lastSources = ref<string[]>([])
 // Web Search 开关（会话级，默认开启）
 const webSearchEnabled = ref(true)
 
+const quickQuestions = [
+  'GB 50059 对 35kV 变电站主变容量选择有什么要求？',
+  '220kV 升压站电气一次设计，主要设备怎么选型？',
+  '光伏电站无功补偿容量怎么计算？',
+]
+
+function useQuickQuestion(q: string) {
+  if (isStreaming.value) return
+  inputText.value = q
+  void sendMessage()
+}
+
 // ── 回答模式标签 ──────────────────────────────────────────────
 const answerModeTagType = computed(() => {
   switch (lastAnswerMode.value) {
@@ -160,7 +208,7 @@ const answerModeTagType = computed(() => {
 const answerModeLabel = computed(() => {
   switch (lastAnswerMode.value) {
     case 'rag':           return `RAG ${lastConfidence.value}%`
-    case 'web_augmented': return `🌐 Web增强`
+    case 'web_augmented': return 'Web 增强'
     case 'general':       return '通用回答'
     default:              return 'LLM直答'
   }
@@ -442,87 +490,315 @@ onMounted(async () => {
 <style scoped>
 .qa-page {
   display: flex;
-  height: calc(100vh - 56px - 48px);
   gap: 16px;
+  height: calc(100vh - 142px);
+  min-height: 540px;
 }
 
 /* ── 左侧会话列表 ── */
 .session-panel {
-  width: 200px;
-  background: #fff;
-  border-radius: 8px;
   display: flex;
   flex-direction: column;
+  width: 224px;
+  flex-shrink: 0;
   overflow: hidden;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-radius);
+  box-shadow: var(--pa-shadow);
 }
+
 .session-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f0;
-  font-size: 14px;
-  font-weight: 500;
+  padding: 15px 15px 13px;
+  border-bottom: 1px solid var(--pa-line);
 }
+
+.session-title {
+  display: block;
+  margin-top: 3px;
+  color: var(--pa-ink);
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.new-session {
+  padding: 4px 0;
+  font-size: 11px;
+}
+
 .session-list {
   flex: 1;
+  padding: 10px;
   overflow-y: auto;
-  padding: 8px;
 }
+
 .session-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  min-height: 39px;
+  padding: 7px 9px;
+  color: var(--pa-text-soft);
+  font-size: 12px;
   cursor: pointer;
-  font-size: 13px;
-  color: #595959;
-  transition: background 0.15s;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.session-item:hover { background: #f5f7fa; }
-.session-item.active { background: #e6f4ff; color: #1677ff; }
-.session-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.delete-btn {
-  opacity: 0;
+
+.session-item + .session-item {
+  margin-top: 2px;
+}
+
+.session-item:hover {
+  background: #fbf7ee;
+}
+
+.session-item.active {
+  color: var(--pa-primary-strong);
+  background: #fdf3e3;
+  border-color: #f0dcc2;
+}
+
+.session-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  color: #bfbfbf;
-  transition: opacity 0.15s, color 0.15s;
+  color: #98a2b3;
+  background: #f4eee1;
+  border-radius: 6px;
 }
-.session-item:hover .delete-btn { opacity: 1; }
-.delete-btn:hover { color: #ff4d4f !important; }
+
+.session-item.active .session-icon {
+  color: var(--pa-primary);
+  background: #fef3c7;
+}
+
+.session-icon .el-icon {
+  font-size: 12px;
+}
+
+.session-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delete-btn {
+  flex-shrink: 0;
+  color: #b6aa94;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.session-item:hover .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  color: var(--pa-danger) !important;
+}
+
+.session-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 15px;
+  color: #98a2b3;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  border-top: 1px solid var(--pa-line);
+}
 
 /* ── 右侧聊天区 ── */
 .chat-panel {
-  flex: 1;
-  background: #fff;
-  border-radius: 8px;
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
   overflow: hidden;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-radius);
+  box-shadow: var(--pa-shadow);
 }
+
+.chat-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--pa-line);
+}
+
+.chat-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-title__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--pa-primary-strong);
+  font-size: 10px;
+  font-weight: 700;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 9px;
+}
+
+.chat-title b {
+  display: block;
+  color: var(--pa-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.chat-title small {
+  display: block;
+  margin-top: 1px;
+  color: var(--pa-muted);
+  font-size: 9px;
+}
+
 .chat-messages {
   flex: 1;
+  padding: 23px 25px;
   overflow-y: auto;
-  padding: 20px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.035), transparent 24%),
+    var(--pa-card);
 }
-.empty-hint {
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 620px;
+  margin: 6vh auto 0;
   text-align: center;
-  color: #8c8c8c;
-  margin-top: 80px;
-  font-size: 15px;
-  line-height: 2;
 }
+
+.empty-state h2 {
+  margin: 12px 0 7px;
+  color: var(--pa-ink);
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.empty-state p {
+  max-width: 460px;
+  margin: 0;
+  color: var(--pa-muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.quick-questions {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  gap: 7px;
+  margin-top: 24px;
+}
+
+.quick-questions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 13px;
+  color: var(--pa-text-soft);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  background: #fbf7ee;
+  border: 1px solid var(--pa-line);
+  border-radius: 10px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.quick-questions button:hover {
+  color: var(--pa-primary-strong);
+  background: #fdf3e3;
+  border-color: #e7c9a7;
+}
+
+.quick-arrow {
+  color: #b6aa94;
+  font-family: var(--pa-mono);
+  font-size: 13px;
+}
+
 .chat-input-area {
-  border-top: 1px solid #f0f0f0;
-  padding: 12px 16px;
+  padding: 14px 18px 18px;
+  background: #fbf7ee;
+  border-top: 1px solid var(--pa-line);
 }
+
+.composer {
+  padding: 8px 9px 9px;
+  background: #fffdf8;
+  border: 1px solid var(--pa-line);
+  border-radius: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.composer:focus-within {
+  border-color: #d6b58e;
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.07);
+}
+
+.composer :deep(.el-textarea__inner) {
+  padding: 5px 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.composer :deep(.el-textarea__inner:focus) {
+  box-shadow: none;
+}
+
 .input-actions {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.input-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.input-hint {
+  color: #b6aa94;
+  font-size: 9px;
+}
+
+.send-arrow {
+  margin-left: 5px;
+  font-family: var(--pa-mono);
+  font-size: 13px;
 }
 
 /* ── 思考中跳点动画 ── */
@@ -532,25 +808,88 @@ onMounted(async () => {
   gap: 5px;
   padding: 4px 0;
 }
+
 .progress-hint {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 0;
-  font-size: 13px;
-  color: #8c8c8c;
+  color: var(--pa-muted);
+  font-size: 12px;
 }
+
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
+  background: var(--pa-amber);
   border-radius: 50%;
-  background: #bfbfbf;
   animation: bounce 1.2s infinite ease-in-out;
 }
+
 .dot:nth-child(2) { animation-delay: 0.2s; }
 .dot:nth-child(3) { animation-delay: 0.4s; }
+
 @keyframes bounce {
-  0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
-  40%            { transform: scale(1.1); opacity: 1; }
+  0%, 80%, 100% { opacity: 0.35; transform: scale(0.7); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+
+@media (max-width: 860px) {
+  .qa-page {
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+  }
+
+  .session-panel {
+    width: 100%;
+    max-height: 190px;
+  }
+
+  .session-list {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .session-item {
+    width: 190px;
+    flex-shrink: 0;
+  }
+
+  .session-foot {
+    display: none;
+  }
+
+  .chat-panel {
+    min-height: 64vh;
+  }
+}
+
+@media (max-width: 560px) {
+  .chat-messages {
+    padding: 18px 14px;
+  }
+
+  .chat-input-area {
+    padding: 11px 12px 13px;
+  }
+
+  .input-hint {
+    display: none;
+  }
+
+  .empty-state h2 {
+    font-size: 23px;
+  }
+
+  .quick-questions {
+    margin-top: 18px;
+  }
+
+  .quick-questions button {
+    font-size: 11px;
+  }
 }
 </style>

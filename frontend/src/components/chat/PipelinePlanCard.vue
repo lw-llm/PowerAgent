@@ -1,31 +1,32 @@
 <template>
   <div class="pipeline-card">
-    <!-- 标题栏 -->
     <div class="pipeline-header">
-      <el-icon class="pipeline-icon"><Share /></el-icon>
-      <span class="pipeline-title">{{ title }}</span>
+      <span class="pipeline-icon"><el-icon><Share /></el-icon></span>
+      <div class="pipeline-heading">
+        <span class="pipeline-kicker">MULTI-AGENT PIPELINE</span>
+        <span class="pipeline-title">{{ title }}</span>
+      </div>
       <el-tag type="warning" size="small" class="pipeline-tag">多 Agent 协同</el-tag>
     </div>
 
-    <!-- 简介 -->
     <p class="pipeline-intro">{{ intro }}</p>
 
-    <!-- 步骤列表 -->
     <div class="pipeline-steps">
       <div
         v-for="(step, index) in steps"
         :key="step.step"
         class="step-wrapper"
       >
-        <!-- 步骤卡片 -->
         <div class="step-card">
           <div class="step-left">
             <div class="step-badge" :class="`step-badge--${step.agent_type}`">
-              {{ agentIcon[step.agent_type] ?? '🤖' }}
+              <el-icon>
+                <component :is="agentIcon[step.agent_type] ?? Share" />
+              </el-icon>
             </div>
             <div class="step-info">
               <div class="step-label">
-                <span class="step-num">Step {{ step.step }}</span>
+                <span class="step-num pa-mono">STEP {{ step.step }}</span>
                 <span class="step-name">{{ step.label }}</span>
               </div>
               <div class="step-desc">{{ step.desc }}</div>
@@ -46,7 +47,6 @@
           </el-button>
         </div>
 
-        <!-- 步骤间箭头（最后一步不显示） -->
         <div v-if="index < steps.length - 1" class="step-arrow">
           <el-icon><ArrowDown /></el-icon>
         </div>
@@ -57,7 +57,15 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { Share, InfoFilled, ArrowDown } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  ChatDotRound,
+  Document,
+  InfoFilled,
+  Microphone,
+  Postcard,
+  Share,
+} from '@element-plus/icons-vue'
 
 defineProps<{
   title: string
@@ -75,51 +83,81 @@ defineProps<{
 
 const router = useRouter()
 
-const agentIcon: Record<string, string> = {
-  review:    '📄',
-  defense:   '🎤',
-  calc:      '📝',
-  qa:        '🤖',
+const agentIcon: Record<string, any> = {
+  review: Postcard,
+  defense: Microphone,
+  calc: Document,
+  qa: ChatDotRound,
 }
 </script>
 
 <style scoped>
 .pipeline-card {
-  background: linear-gradient(135deg, #fffbe6 0%, #fff7e6 100%);
-  border: 1px solid #ffd666;
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 4px;
-  font-size: 13px;
+  padding: 15px 16px;
+  margin: 0 0 14px;
+  font-size: 12px;
+  background:
+    linear-gradient(135deg, rgba(245, 158, 11, 0.055), transparent 54%),
+    #fbf7ee;
+  border: 1px solid #e7d9c3;
+  border-radius: 14px;
 }
 
 .pipeline-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   margin-bottom: 8px;
-  font-weight: 600;
-  color: #d46b08;
 }
 
 .pipeline-icon {
-  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  color: var(--pa-primary);
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+}
+
+.pipeline-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.pipeline-kicker {
+  color: #b6aa94;
+  font-family: var(--pa-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
 }
 
 .pipeline-title {
-  flex: 1;
-  font-size: 14px;
+  overflow: hidden;
+  color: var(--pa-ink);
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pipeline-tag {
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10px;
 }
 
 .pipeline-intro {
   margin: 0 0 12px;
-  color: #595959;
-  line-height: 1.6;
-  font-size: 12.5px;
+  color: var(--pa-muted);
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 .pipeline-steps {
@@ -130,49 +168,54 @@ const agentIcon: Record<string, string> = {
 .step-wrapper {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
 }
 
 .step-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border: 1px solid #ffe58f;
-  border-radius: 6px;
-  padding: 10px 12px;
   gap: 12px;
+  padding: 11px 12px;
+  background: var(--pa-card);
+  border: 1px solid #eadfcd;
+  border-radius: 10px;
 }
 
 .step-left {
   display: flex;
+  flex: 1;
   align-items: flex-start;
   gap: 10px;
-  flex: 1;
+  min-width: 0;
 }
 
 .step-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
-  background: #fff7e6;
+  color: var(--pa-primary);
+  background: #fdf3e3;
+  border-radius: 9px;
 }
 
-.step-badge--review    { background: #e6f4ff; }
-.step-badge--defense { background: #fff0f6; }
-.step-badge--calc      { background: #f6ffed; }
-.step-badge--qa        { background: #f0f7ff; }
+.step-badge--review { color: #0f766e; background: #f0fdfa; }
+.step-badge--defense { color: #9f1239; background: #fff1f2; }
+.step-badge--calc { color: #92400e; background: #fffbeb; }
+.step-badge--qa { color: #1d4ed8; background: #eff6ff; }
+
+.step-badge .el-icon {
+  font-size: 16px;
+}
 
 .step-info {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
   flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
 }
 
 .step-label {
@@ -182,31 +225,32 @@ const agentIcon: Record<string, string> = {
 }
 
 .step-num {
-  font-size: 11px;
-  color: #8c8c8c;
-  background: #f5f5f5;
   padding: 1px 5px;
-  border-radius: 3px;
+  color: #98a2b3;
+  font-size: 8px;
+  background: #f4eee1;
+  border-radius: 4px;
 }
 
 .step-name {
-  font-weight: 600;
-  color: #262626;
-  font-size: 13px;
+  color: var(--pa-text);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .step-desc {
-  color: #595959;
-  font-size: 12px;
-  line-height: 1.5;
+  color: var(--pa-muted);
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .step-tip {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #d46b08;
-  font-size: 11.5px;
+  color: var(--pa-primary-strong);
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .step-btn {
@@ -217,7 +261,18 @@ const agentIcon: Record<string, string> = {
   display: flex;
   justify-content: center;
   padding: 4px 0;
-  color: #ffa940;
-  font-size: 16px;
+  color: #c9b99f;
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  .step-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .step-btn {
+    align-self: flex-end;
+  }
 }
 </style>

@@ -1,11 +1,20 @@
 <template>
-  <div class="calc-submit">
-    <el-card>
+  <div class="calc-submit pa-page">
+    <PageHeader
+      eyebrow="CALC / 01"
+      title="把计算书交给 AI 预校验"
+      description="按设计输入、计算过程、公式与表格三类题型分流预校验，校审人签审后发布最终结果。"
+    >
+      <span class="pa-pill">.docx</span>
+      <span class="pa-pill">≤ 20MB</span>
+    </PageHeader>
+
+    <el-card class="submit-card">
       <template #header>
-        <span>📝 提交计算书</span>
+        <span>提交计算书</span>
       </template>
 
-      <el-form :model="form" label-width="100px" style="max-width: 560px">
+      <el-form :model="form" label-width="100px">
         <el-form-item label="计算书">
           <div class="book-row">
             <el-select
@@ -100,7 +109,11 @@
       <template #header>
         <span>历史提交</span>
       </template>
-      <el-empty v-if="!recentSubmissions.length" description="暂无提交记录" />
+      <EmptyState
+        v-if="!recentSubmissions.length"
+        title="暂无提交记录"
+        description="提交第一份计算书后，校验进度与签审状态会显示在这里。"
+      />
       <el-table v-else :data="recentSubmissions" size="small">
         <el-table-column prop="calc_title" label="计算书" />
         <el-table-column prop="submitted_at" label="提交时间" width="180" />
@@ -132,6 +145,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, type UploadFile, type UploadInstance } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import { calcApi, type CalcBookItem, type MySubmissionItem } from '@/api/calc'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import EmptyState from '@/components/layout/EmptyState.vue'
 
 const router = useRouter()
 const loading = ref(false)
@@ -258,6 +273,48 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.calc-submit { max-width: 800px; }
-.upload-tip { font-size: 12px; color: #8c8c8c; margin-top: 4px; }
+.calc-submit {
+  max-width: 1180px;
+}
+
+.submit-card {
+  max-width: 880px;
+}
+
+.upload-tip {
+  margin-top: 4px;
+  color: var(--pa-muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.book-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.book-row .el-select {
+  flex: 1;
+}
+
+.submit-card :deep(.el-upload) {
+  width: 100%;
+}
+
+.submit-card :deep(.el-upload-list) {
+  max-width: 520px;
+}
+
+@media (max-width: 680px) {
+  .book-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .book-row .el-button {
+    align-self: flex-start;
+  }
+}
 </style>

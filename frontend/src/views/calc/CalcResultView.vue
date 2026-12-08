@@ -1,5 +1,5 @@
 <template>
-  <div class="calc-result">
+  <div class="calc-result pa-page">
     <el-page-header @back="router.push('/calc')" title="返回" content="校验结果" />
 
     <div v-if="loading" class="loading-state">
@@ -86,7 +86,11 @@
       </el-card>
     </template>
 
-    <el-empty v-else description="暂无校验结果，请稍后刷新" />
+    <EmptyState
+      v-else
+      title="暂无校验结果"
+      description="稍后刷新，或返回重新提交计算书。"
+    />
   </div>
 </template>
 
@@ -94,6 +98,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { calcApi, type ReviewDetail } from '@/api/calc'
+import EmptyState from '@/components/layout/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,9 +108,9 @@ let pollTimer: ReturnType<typeof setTimeout> | null = null
 
 const statusTitle = computed(() => {
   if (!review.value) return ''
-  if (review.value.status === 'published') return '✅ 校审人已确认发布，以下为最终校验结论'
-  if (review.value.status === 'pending_review') return '⏳ AI 校验完成，等待校审人确认'
-  return '🔄 AI 正在校验中，请稍候...'
+  if (review.value.status === 'published') return '校审人已确认发布，以下为最终校验结论'
+  if (review.value.status === 'pending_review') return 'AI 校验完成，等待校审人确认'
+  return 'AI 正在校验中，请稍候...'
 })
 
 const statusAlertType = computed(() => {
@@ -177,17 +182,82 @@ onUnmounted(stopPoll)
 </script>
 
 <style scoped>
-.calc-result { max-width: 900px; }
-.loading-state { margin-top: 24px; }
-.score-card { text-align: center; padding: 8px 0; }
-.score-num { font-size: 36px; font-weight: 700; color: #1677ff; }
-.score-full { font-size: 18px; color: #8c8c8c; }
-.score-label { font-size: 13px; color: #8c8c8c; margin-top: 4px; }
-.weak-title { font-weight: 500; margin-bottom: 8px; }
-.weak-tags { margin-bottom: 8px; }
-.weak-summary { font-size: 13px; color: #595959; }
-.q-title { display: flex; align-items: center; }
-.q-detail { padding: 8px 0; }
-.q-row { margin-bottom: 8px; font-size: 14px; line-height: 1.6; }
-.reviewer-comment { color: #d46b08; background: #fff7e6; padding: 6px 10px; border-radius: 4px; }
+.calc-result {
+  max-width: 1180px;
+}
+
+.loading-state {
+  margin-top: 24px;
+}
+
+.score-card {
+  padding: 12px 8px;
+  text-align: center;
+  background: #0b1220;
+  border-color: #273449;
+}
+
+.score-card :deep(.el-card__body) {
+  padding: 12px 8px;
+}
+
+.score-num {
+  color: #fbbf24;
+  font-family: var(--pa-mono);
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.score-full {
+  color: #667085;
+  font-size: 15px;
+}
+
+.score-label {
+  margin-top: 5px;
+  color: #98a2b3;
+  font-size: 10px;
+}
+
+.weak-title {
+  margin-bottom: 8px;
+  color: var(--pa-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.weak-tags {
+  margin-bottom: 8px;
+}
+
+.weak-summary {
+  color: var(--pa-text-soft);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.q-title {
+  display: flex;
+  align-items: center;
+}
+
+.q-detail {
+  padding: 8px 0;
+}
+
+.q-row {
+  margin-bottom: 8px;
+  color: var(--pa-text-soft);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.reviewer-comment {
+  padding: 7px 10px;
+  color: var(--pa-primary-strong);
+  background: #fdf3e3;
+  border-left: 3px solid var(--pa-amber);
+  border-radius: 0 7px 7px 0;
+}
 </style>
